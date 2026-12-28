@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds the portable Cajonera tarball (.tar.gz) on Linux.
+# Builds the portable Dalil tarball (.tar.gz) on Linux.
 #
-# Layout of Cajonera-<version>-<uname -m>.tar.gz:
-#   cajonera        release binary
+# Layout of Dalil-<version>-<uname -m>.tar.gz:
+#   dalil        release binary
 #   install.sh      per-user install into ~/.local (no root)
 #   README.txt
 #   usr/share/...   desktop entry and hicolor icons
@@ -10,7 +10,7 @@
 # Usage:
 #   packaging/linux/build-tarball.sh
 #   packaging/linux/build-tarball.sh --skip-build
-#   packaging/linux/build-tarball.sh --binary path/to/cajonera
+#   packaging/linux/build-tarball.sh --binary path/to/dalil
 #   packaging/linux/build-tarball.sh --output dir
 #
 # Linux-only for the real binary; the archive layout can be staged anywhere.
@@ -58,8 +58,8 @@ TARGET_DIR=${CARGO_TARGET_DIR:-$REPO_ROOT/target}
 if [ -z "$BINARY" ]; then
     BINARY=$TARGET_DIR/release/$APP_NAME
     if [ "$SKIP_BUILD" -eq 0 ]; then
-        note "Building $APP_NAME $VERSION: cargo build --release --locked -p cajonera"
-        (cd "$REPO_ROOT" && cargo build --release --locked -p cajonera)
+        note "Building $APP_NAME $VERSION: cargo build --release --locked -p dalil"
+        (cd "$REPO_ROOT" && cargo build --release --locked -p dalil)
     elif [ ! -f "$BINARY" ]; then
         die "--skip-build: $BINARY does not exist"
     fi
@@ -68,9 +68,9 @@ fi
 check_elf "$BINARY"
 
 mkdir -p "$OUTPUT_DIR"
-STAGE=$(mktemp -d "${TMPDIR:-/tmp}/cajonera-tarball.XXXXXX")
+STAGE=$(mktemp -d "${TMPDIR:-/tmp}/dalil-tarball.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT INT TERM HUP
-NAME=Cajonera-${VERSION}-${MACHINE}
+NAME=Dalil-${VERSION}-${MACHINE}
 ROOT=$STAGE/$NAME
 
 install -Dm755 "$BINARY" "$ROOT/$APP_NAME"
@@ -80,7 +80,7 @@ install -Dm644 "$REPO_ROOT/LICENSE" "$ROOT/LICENSE"
 
 cat > "$ROOT/install.sh" <<'INSTALL'
 #!/usr/bin/env bash
-# Installs Cajonera for the current user under ${PREFIX:-$HOME/.local}.
+# Installs Dalil for the current user under ${PREFIX:-$HOME/.local}.
 set -euo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 prefix="${PREFIX:-$HOME/.local}"
@@ -88,12 +88,12 @@ bin_dir="$prefix/bin"
 apps_dir="$prefix/share/applications"
 icon_root="$prefix/share/icons/hicolor"
 
-install -Dm755 "$here/cajonera" "$bin_dir/cajonera"
+install -Dm755 "$here/dalil" "$bin_dir/dalil"
 cp -R "$here/usr/." "$prefix/"
 
 # Plasma may have a different PATH from the user's shell. Quote the absolute
 # executable for the desktop entry, including the second layer of key escaping.
-executable="$(realpath -- "$bin_dir/cajonera")"
+executable="$(realpath -- "$bin_dir/dalil")"
 [[ "$executable" != *$'\n'* && "$executable" != *$'\r'* ]] || {
   printf 'error: unsupported newline in install path\n' >&2
   exit 1
@@ -105,16 +105,16 @@ executable=${executable//\`/\\\`}
 executable=${executable//\\/\\\\}
 executable=${executable//%/%%}
 install -d "$apps_dir"
-entry=$(mktemp "$apps_dir/.cajonera.XXXXXXXX")
+entry=$(mktemp "$apps_dir/.dalil.XXXXXXXX")
 trap 'rm -f -- "$entry"' EXIT
 while IFS= read -r line || [[ -n "$line" ]]; do
   case "$line" in
     Exec=*) printf 'Exec="%s" %%f\n' "$executable" ;;
     *) printf '%s\n' "$line" ;;
   esac
-done < "$here/usr/share/applications/cajonera.desktop" > "$entry"
+done < "$here/usr/share/applications/dalil.desktop" > "$entry"
 chmod 644 "$entry"
-mv -fT -- "$entry" "$apps_dir/cajonera.desktop"
+mv -fT -- "$entry" "$apps_dir/dalil.desktop"
 trap - EXIT
 
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -129,14 +129,14 @@ fi
 
 case ":$PATH:" in
   *":$bin_dir:"*) ;;
-  *) printf 'warning: %s is not on PATH; add it or run %s/cajonera directly.\n' "$bin_dir" "$bin_dir" >&2 ;;
+  *) printf 'warning: %s is not on PATH; add it or run %s/dalil directly.\n' "$bin_dir" "$bin_dir" >&2 ;;
 esac
 
-printf 'Installed Cajonera into %s\n' "$prefix"
+printf 'Installed Dalil into %s\n' "$prefix"
 
 # Optional: default file manager. Only on explicit user action.
 if [[ -t 0 ]] && command -v xdg-mime >/dev/null 2>&1; then
-  printf '\nSet Cajonera as the default file manager for this user?\n'
+  printf '\nSet Dalil as the default file manager for this user?\n'
   printf 'This writes inode/directory associations to ~/.config/mimeapps.list (backed up first).\n'
   read -r -p 'Continue? [y/N] ' answer || answer=n
   case "$answer" in
@@ -150,9 +150,9 @@ if [[ -t 0 ]] && command -v xdg-mime >/dev/null 2>&1; then
       if [[ ${KDE_SESSION_VERSION:-} == 6 && -x /usr/lib/qt6/bin/qtpaths ]]; then
         export PATH="$PATH:/usr/lib/qt6/bin"
       fi
-      xdg-mime default cajonera.desktop inode/directory
-      if [[ "$(xdg-mime query default inode/directory)" == cajonera.desktop ]]; then
-        printf 'Cajonera is now the default handler for inode/directory.\n'
+      xdg-mime default dalil.desktop inode/directory
+      if [[ "$(xdg-mime query default inode/directory)" == dalil.desktop ]]; then
+        printf 'Dalil is now the default handler for inode/directory.\n'
       else
         printf 'Could not verify the folder association. Check your desktop settings.\n' >&2
       fi
@@ -167,7 +167,7 @@ INSTALL
 chmod 755 "$ROOT/install.sh"
 
 {
-    printf 'Cajonera %s (%s)\n' "$VERSION" "$MACHINE"
+    printf 'Dalil %s (%s)\n' "$VERSION" "$MACHINE"
     printf '\n'
     printf 'Portable tarball for Linux.\n'
     printf '\n'
@@ -175,7 +175,7 @@ chmod 755 "$ROOT/install.sh"
     printf '  ./install.sh\n'
     printf '\n'
     printf 'Or manually:\n'
-    printf '  install -Dm755 cajonera ~/.local/bin/cajonera\n'
+    printf '  install -Dm755 dalil ~/.local/bin/dalil\n'
     printf '  cp -R usr/. ~/.local/\n'
     printf '\n'
     printf 'Requires a working Vulkan driver and libxkbcommon, libwayland-client,\n'

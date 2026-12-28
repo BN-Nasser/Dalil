@@ -1,114 +1,47 @@
-# AGENTS.md — Cajonera
+# AGENTS.md — Dalil
 
-Conserva el método en `scripts/measure.sh` y `docs/performance.md`. Valida con `scripts/measure.sh --check`. Los datos históricos del equipo Windows no corresponden al Pavilion.
+Dalil is a native file manager (Rust + Rune, Linux + Windows) built on the
+Cajonera codebase by Javi Cordero (MIT, see `LICENSE` and README
+attribution), merging in every Lunar/Dalil feature. Publishing (maintainer
+decision 2026-12-28): one public repo BN-Nasser/Dalil, GitHub release,
+signed APT on GitHub Pages, Snap `dalil` (classic), premium English
+website; never push to the upstream Cajonera repository. No
+Flatpak/Flathub. No cost, hosted backend, or shared accounts — cloud
+access uses each user's own account.
 
-Para las tareas comunes consulta `../mypc-engineering/AGENTS.md` · `../mypc-platform/projects/cajonera/`. La compilación debe funcionar sin este repositorio privado.
+## Layout
 
-Reglas de trabajo del repositorio. El producto, la especificación y el estado
-viven en `docs/features.md`, `docs/architecture.md`, `docs/design.md` y
-`docs/shortcuts.md`.
+- `crates/dalil-core` — core services/contracts (fs, fsops, nav, search,
+  thumb, watch, config, session, Linux platform); no Rune/GPU/window.
+- `crates/dalil` — Rune application, views, binary `dalil`.
+- `crates/dalil-winshare` — isolated Windows shell bridges (Share UI,
+  thumbnails). Vendored: `vendor/rune-settings`, `vendor/rune-updater`
+  (keep their licenses/notices).
+- Rune is pinned to one git rev everywhere (`Cargo.toml` workspace deps,
+  `crates/dalil/Cargo.toml` `rune-kit`, `vendor/rune-settings/Cargo.toml`).
+  Do not mix URLs or revisions. Rust is pinned in `rust-toolchain.toml`.
 
-## Arquitectura real
+## Commands
 
-- Workspace Cargo con tres crates: `crates/cajonera-core` (servicios y
-  contratos del núcleo: `fs`, `fsops`, `nav`, `search`, `thumb`, `watch`,
-  `config`, sesión y plataforma Linux; sin Rune, GPU ni ventana),
-  `crates/cajonera` (aplicación Rune, vistas y binario `cajonera`) y
-  `crates/cajonera-winshare` (puentes aislados de shell en Windows: Share UI
-  y miniaturas), además de las crates locales vendored en
-  `vendor/rune-settings` y `vendor/rune-updater`.
-- Rust **1.100.1** fijado en `rust-toolchain.toml`; edición 2024,
-  `rust-version = "1.100"` y resolver 3. La versión del workspace en
-  `Cargo.toml` es `0.6.5`.
-- Rune se fija con una sola revisión,
-  `fe9b5cfd5409a32d66958d3ecad4645197ae2c75`, en `[workspace.dependencies]`
-  de `Cargo.toml`, en `crates/cajonera/Cargo.toml` (`rune-kit`) y en
-  `vendor/rune-settings/Cargo.toml` (sin `[patch.crates-io]` en esta
-  revisión). No mezcles URLs ni revisiones.
-- Objetivo principal: Arch Linux + KDE Plasma + Wayland. Windows x64 también
-  es objetivo de compilación y empaquetado (instalador Inno por usuario); la
-  validación nativa en Windows ya está realizada.
-- Hay workflows de CI y release en `.github/workflows/`; las puertas locales se
-  ejecutan a mano. No afirmes que CI esté en verde sin una ejecución real.
-
-## Comandos y puertas
-
-- Compilar: `cargo build --release -p cajonera`; ejecutar
-  `./target/release/cajonera`.
-- Desarrollo Rune desde `crates/cajonera`: `rune dev`.
-- Pruebas: `cargo test --workspace`.
-- Calidad: `cargo fmt --check`,
-  `cargo check --workspace --all-targets` y
+- Build: `cargo build --release -p dalil`; run `./target/release/dalil`.
+- Test: `cargo test --workspace`.
+- Quality: `cargo fmt --check`, `cargo check --workspace --all-targets`,
   `cargo clippy --workspace --all-targets`.
-- Requisitos Linux: `libxkbcommon`, `wayland` y un driver Vulkan funcional
-  (`docs/install.md`, `packaging/arch/PKGBUILD`).
-- Instalación local: `./packaging/install.sh` (`PREFIX=` y
-  `CAJONERA_BINARY=`); paquete Arch: `makepkg --nodeps`, solo local.
-- Empaquetado Linux: `packaging/linux/build-{tarball,deb,rpm,appimage}.sh`
-  (salida en `packaging/linux/out/`); instalador Windows:
-  `packaging/build-installer.ps1` (salida en `packaging/out/`). Ver
-  `packaging/README.md`; los artefactos no se versionan.
+- Linux needs `libxkbcommon`, Wayland, and a working Vulkan driver.
+- Packaging: `packaging/linux/build-{tarball,deb,rpm,appimage}.sh`,
+  `packaging/install.sh`, Windows `packaging/dalil.iss`. Artifacts are not
+  versioned. AppImage/updater carry no update feed while unpublished.
 
-## Iconos y cabecera del README
+## Identity
 
-- El icono oficial es `../mypc-platform/projects/cajonera/identity/icon.png`.
-  El SVG y los PNG de `assets/icons/` son el icono de producto del repo y no
-  son ese glifo.
-- Para la cabecera, copia el PNG oficial byte a byte a `docs/assets/`, anota
-  procedencia y SHA-256, y no lo recolorees, redimensiones ni alteres. No
-  sustituyas con él el icono de ventana, los lanzadores ni el empaquetado sin
-  una tarea explícita.
-- El glifo no alcanza 3:1 sobre blanco. La cabecera usa una placa neutra
-  `#141724` solo en tema claro (`<picture>` con `prefers-color-scheme`); no
-  añadas la placa en ambos temas.
-
-## Documentación
-
-- Los documentos técnicos de `docs/` están en inglés. El README público existe
-  en inglés (`README.md`) y español (`README.es.md`): mantén ambos con los
-  mismos comandos, alcance, límites y enlaces, y revisa las anclas.
-- Las animaciones de `docs/assets/features/` y el banner común
-  `mypc-suite.webp` se usan en ambos README; su procedencia está en
-  `docs/assets/README.md`. Usa solo datos de demostración.
-- Los estudios de otras aplicaciones, repositorios o publicaciones no se
-  guardan ni se citan aquí, tampoco en código o commits: este repositorio es
-  público. Van a `../mypc-platform/projects/cajonera/research/`. Describe solo
-  la decisión propia. Se conservan las dependencias, la compatibilidad con
-  otros programas y las licencias obligatorias.
-
-## Flujo Git y PRs (GitHub Flow)
-
-- `main` está protegida: sin pushes directos, sin force-push y sin rama `dev`
-  permanente.
-- Todo cambio parte de una rama corta o worktree desde `origin/main`
-  (`feat/...`, `fix/...`, `perf/...`, `refactor/...`, `docs/...`, `build/...`)
-  y entra por Pull Request hacia `main` (Squash and merge o Rebase and merge;
-  evita merges de `main` hacia atrás, usa `git rebase origin/main` si hace
-  falta).
-- Tras mergear la PR (GitHub borra la rama remota), elimina inmediatamente el
-  worktree y la rama local (`git worktree remove`, `git branch -d`,
-  `git worktree prune`).
-- Releases por PR de release a `main` + tag anotado (`vX.Y.Z` o
-  `vX.Y.Z-rc.N`). Hotfixes urgentes con rama puntual `release/X.Y` desde el
-  tag afectado solo cuando `main` ya lleve cambios no publicables, con
-  cherry-pick de vuelta a `main` y borrado posterior.
-
-## Commits
-
-- Un commit por cambio lógico, con prefijo cuando aclare el área
-  (`docs:`, `feat(ui):`, `refactor(app):`). El historial mezcla mensajes en
-  inglés y español; escribe un mensaje claro y concreto.
-- Antes de commitear: `git status --short --branch`, `git diff --check` y las
-  puertas de arriba.
-- Añade archivos por ruta; no uses `git add -A` ni incluyas cambios de otros
-  agentes. Mantén los commits de documentación separados de los de código.
-
-## Pendientes conocidos
-
-- Licencia MIT desde 0.2.0 (`LICENSE` en la raíz; el PKGBUILD usa
-  `license=('MIT')`).
-- Empaquetado Arch local sin publicar (`sha256sums=('SKIP')`); las releases
-  de GitHub (0.1.0, 0.2.0) se publican con el workflow o a mano cuando
-  Actions está bloqueado por facturación.
-- La integración real en Plasma/Wayland (iconos, portal, udisks2, terminal)
-  sigue sin verificar en el equipo objetivo.
+- Name **Dalil**, binary/packages `dalil`, `dalil-core`, `dalil-winshare`,
+  app_id/desktop `dalil` / `dalil.desktop`, config/cache/state under
+  `dalil/`. Icon: dark folder with gold crescent (`assets/icons/dalil.svg`,
+  PNGs in `assets/icons/png/`, `packaging/windows/dalil.ico`).
+- Keep upstream attribution: `LICENSE` (MIT © Javi Cordero) and the README
+  attribution section. Do not present upstream screenshots/videos as Dalil.
+- Everything public is English only: GitHub, website, Snap store. Arabic
+  belongs in the app itself (default, RTL).
+- `docs/` is still the upstream Cajonera spec/release notes, kept as the
+  merge reference and rewritten as features land. Embedded file-type icons
+  (`assets/file-types/`) must keep rendering — no missing-glyph boxes.

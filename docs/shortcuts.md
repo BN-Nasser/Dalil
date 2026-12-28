@@ -14,22 +14,22 @@ The tables below are the **v1 target keymap**. What is actually wired in the app
 
 **Implemented**
 
-- Global: `Ctrl+B` sidebar, `Ctrl+T` new tab, `Ctrl+W` close tab, `Ctrl+L` edit location, `Ctrl+F` focus search, `Ctrl+Shift+F` recursive search scope, `Ctrl+H` hidden files, `F4` terminal, `Ctrl+Tab` / `Ctrl+Shift+Tab` next/previous tab, `Ctrl+1`…`Ctrl+8` tab N, `Ctrl+9` last tab, `Alt+Left` / `Alt+Right` / `Alt+Up` back/forward/up, `F5` / `Ctrl+R` reload, `Alt+Home` home, `F1` shortcuts, `Ctrl+,` settings, `F3` split, `Shift+F3` orientation, `F11` preview, `Alt+1`…`Alt+4` focus pane, `Alt+Shift+Right` / `Alt+Shift+Down` split right/down, `Alt+Shift+W` close pane, `Alt+Shift+U` / `V` / `H` / `T` / `C` single, dual vertical, dual horizontal, three-pane and quad layouts.
+- Global: `Ctrl+B` sidebar, `Ctrl+T` new tab, `Ctrl+W` close tab, `Ctrl+L` edit location, `Ctrl+F` focus search, `Ctrl+Shift+F` recursive search scope, `Ctrl+H` hidden files, `F4` terminal, `F12` embedded console, `Ctrl+Tab` / `Ctrl+Shift+Tab` next/previous tab, `Ctrl+1`…`Ctrl+8` tab N, `Ctrl+9` last tab, `Alt+Left` / `Alt+Right` / `Alt+Up` back/forward/up, `F5` / `Ctrl+R` reload, `Alt+Home` home, `F1` shortcuts, `Ctrl+,` settings, `F3` split, `Shift+F3` orientation, `F11` preview, `Alt+1`…`Alt+4` focus pane, `Alt+Shift+Right` / `Alt+Shift+Down` split right/down, `Alt+Shift+W` close pane, `Alt+Shift+U` / `V` / `H` / `T` / `C` single, dual vertical, dual horizontal, three-pane and quad layouts, `Shift+F5` copy to the other pane, `Shift+F6` move to the other pane, `Ctrl+Shift+T` reopen closed tab.
 - `Escape`: closes the topmost transient UI in this order: task center, context menu, dialog, toolbar overflow, breadcrumb overflow, path edit, search query; otherwise it releases focus.
 - Path field: `Enter` navigates, `Escape` cancels, `Backspace` edits.
 - Search field: typing filters the current listing (with subfolders enabled it also relaunches the recursive search per change, latest wins, and activating the toggle with a typed query starts it at once), `Backspace` erases, `Enter` focuses filtered files or starts recursive search if subfolders are enabled, `Escape` clears and closes it.
-- File view: `↑/↓/←/→` move and select, `Ctrl+↑/↓/←/→` move focus only, `Shift+↑/↓` extend, `PageUp/PageDown`, `Home/End`, `Enter` open, `Space` toggle, `Ctrl+A` select all, `Ctrl+Shift+A` deselect all, `Ctrl+C` / `Ctrl+X` / `Ctrl+V` copy/cut/paste, `F2` rename, `Delete` trash, `Shift+Delete` permanent delete, `Ctrl+Shift+N` new folder, `Ctrl+Alt+N` new file.
+- File view: `↑/↓/←/→` move and select, `Ctrl+↑/↓/←/→` move focus only, `Shift+↑/↓` extend, `PageUp/PageDown`, `Home/End`, `Enter` open, `Space` quick preview (phase B2 decision: Lunar semantics; `Ctrl+Space` toggles selection), `Ctrl+Shift+P` command palette, typing letters type-ahead filters, `Ctrl+A` select all, `Ctrl+Shift+A` deselect all, `Ctrl+C` / `Ctrl+X` / `Ctrl+V` copy/cut/paste, `F2` rename, `Delete` trash, `Shift+Delete` permanent delete, `Ctrl+Shift+N` new folder, `Ctrl+Alt+N` new file.
 - `Ctrl+Z` / `Ctrl+Shift+Z` undo/redo file operations, `Ctrl+Alt+Z` Undo History (`Escape` closes it; the undo and redo keys also work inside).
 - `Ctrl+D` duplicate, `Ctrl+Shift+C` copy path, `Ctrl+Alt+B` add to the drawer (with nothing selected, focus the drawer), `Ctrl+Shift+1..5` views, `Ctrl+=/-/0` icon size, `Ctrl+Shift+Delete` opens Trash for review on Windows and Linux.
 - Mouse: click / `Ctrl`+click / `Shift`+click selection, double-click open, wheel scroll, rubber-band selection, mouse buttons 8/9 (Back/Forward) navigate the pane under the pointer, or the active pane outside any pane.
-- Context menu (`Menu` key / `Shift+F10`): open, open in new tab, copy, cut, paste, rename, trash, delete, new folder, new file, select/deselect all, hidden files, terminal, refresh.
+- Context menu (`Menu` key / `Shift+F10`): open, open in new tab(s), copy, cut, paste, duplicate, create symbolic link, copy/move to other pane, rename, trash, delete, new folder, new file, select/deselect all, hidden files, terminal, refresh. Copy/move to other pane are disabled with a single pane; the shortcuts explain that a second pane is needed (F3).
 - Toolbar overflow menu: switch Details/List/Icons, toggle hidden files, and open/close the split.
 
 **Not wired yet**
 
 - `F6` region cycling, `Ctrl+N`, `Ctrl+Q`, `Alt+1`/`Alt+2`.
 - File operations: `Ctrl+O` open with, `Alt+Enter` properties.
-- `[keymap.override]` is parsed and preserved by the config layer, but no keymap resolver applies it yet, and there is no in-app shortcut editor.
+- `[keymap.override]` is parsed and preserved by the config layer, but no keymap resolver applies it yet, and there is no in-app shortcut editor. The Vim preset and fullscreen are likewise still later.
 
 ## 1. Configuration and policy
 
@@ -77,7 +77,8 @@ The tables below are the **v1 target keymap**. What is actually wired in the app
 | Focus second pane | `Alt+2` | click pane | `Ctrl+W l` | v1 | |
 | Toggle preview panel | `F11` | — | — | v1 | |
 | Open terminal here | `F4` | — | — | v1 | Uses the configured terminal (§11.5 of features). |
-| Cycle focus regions | `F6` | `Shift+F6` (reverse) | — | v1 | Path bar → sidebar → view → second pane → status. |
+| Embedded console | `F12` | — | — | v1 | Pipe-backed line console inside Dalil (no PTY: no full-screen TUI). |
+| Cycle focus regions | `F6` | — | — | v1 | Path bar → sidebar → view → second pane → status. Not wired yet; `Shift+F6` is Move to Other Pane (see §5). |
 | Dismiss / close transient UI | `Escape` | — | — | fixed | Closes the topmost transient UI (menu, then search, then clears selection). |
 
 
@@ -92,7 +93,7 @@ The tables below are the **v1 target keymap**. What is actually wired in the app
 | Go to tab 1–8 | `Ctrl+1` … `Ctrl+8` | clicking | `1`…`8` | v1 | |
 | Go to last tab | `Ctrl+9` | clicking | `9` | v1 | |
 | Reorder tab | drag | — | — | fixed | Mouse. |
-| Reopen closed tab | `Ctrl+Shift+T` | — | `u` | later | Not in v1. |
+| Reopen closed tab | `Ctrl+Shift+T` | tab context menu | `u` | v1 | Restores layout, folders and focused pane at the old index; last 10 closed tabs, session only. |
 
 ## 4. File view (Details / List / Icons)
 
@@ -114,7 +115,7 @@ The tables below are the **v1 target keymap**. What is actually wired in the app
 | New file | `Ctrl+Alt+N` | context menu | `:touch` | v1 | Inline editor, 0 bytes. |
 | Select all | `Ctrl+A` | — | `V` | fixed | In a text field it selects text instead. |
 | Deselect all | `Ctrl+Shift+A` | `Escape` (when nothing else to dismiss) | `Esc` | v1 | |
-| Toggle selection (focused) | `Space` | `Ctrl+Space` | `v` | v1 | |
+| Toggle selection (focused) | `Ctrl+Space` | `Space` is quick preview (phase B2) | `v` | v1 | |
 | Extend selection | `Shift+↑/↓/←/→` | `Shift+click` | `V` + motions | fixed | Range from anchor. |
 | Move focus (and select) | `↑/↓/←/→` | — | `h/j/k/l` | fixed | Grid: arrows move in 2D. |
 | Move focus without selecting | `Ctrl+↑/↓/←/→` | — | — | fixed | Focus outline moves; selection is unchanged. |
@@ -148,6 +149,9 @@ The tables below are the **v1 target keymap**. What is actually wired in the app
 | Split right / down | `Alt+Shift+Right` / `Alt+Shift+Down` | Layouts popover | — | v1 | Up to four panes. |
 | Close pane | `Alt+Shift+W` | Layouts popover | — | v1 | |
 | Layout presets | `Alt+Shift+U` / `V` / `H` / `T` / `C` | Layouts popover | — | v1 | Single, dual vertical, dual horizontal, three panes, quad. |
+| Copy to other pane | `Shift+F5` | context menu, command bar, palette | — | v1 | Copies the selection into the next visible pane's folder (the other pane in a dual layout), with the usual conflict dialog. Disabled/explained with a single pane. |
+| Move to other pane | `Shift+F6` | context menu, command bar, palette | — | v1 | Same target as copy; moves instead. |
+| Create symbolic link | — | context menu, command bar, palette | — | v1 | One `name (link).ext` link beside each selected item, numbered on collision; journaled and undoable. Windows uses `symlink_file`/`symlink_dir` (Developer Mode or privilege required there). |
 | Resize divider | `←/→` (or `↑/↓`) when divider focused | drag | `Ctrl+W =` | fixed | F6 reaches the divider; arrows resize, double-click resets 50/50. |
 
 ## 6. Search bar and results
@@ -228,7 +232,7 @@ The tables below are the **v1 target keymap**. What is actually wired in the app
 
 ## 10. Reserved and unbound
 
-- Reserved for later features: `Ctrl+Shift+T` (reopen tab), `F7`–`F10`, `F12`, `Alt+3`–`Alt+9`.
+- Reserved for later features: `F7`–`F10`, `Alt+5`–`Alt+9`. (`Ctrl+Shift+T` reopen tab and `F12` embedded console are implemented.)
 - `F11` is the preview panel (not fullscreen); fullscreen is later.
 - `Alt+F4` closes the window (OS convention, not app-defined).
 - Text editing keys (`Home`, `End`, `Ctrl+←`, `Ctrl+Backspace`, select-all in fields, etc.) are fixed platform conventions and are never overridden by file-view bindings while a text field has focus.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds a Cajonera AppImage on Linux.
+# Builds a Dalil AppImage on Linux.
 #
 # Stages an AppDir (binary, desktop file and hicolor icons), then runs
 # linuxdeploy (if installed) to bundle the shared libraries and appimagetool
@@ -8,7 +8,7 @@
 # Usage:
 #   packaging/linux/build-appimage.sh
 #   packaging/linux/build-appimage.sh --skip-build
-#   packaging/linux/build-appimage.sh --binary path/to/cajonera
+#   packaging/linux/build-appimage.sh --binary path/to/dalil
 #   packaging/linux/build-appimage.sh --appdir-only
 #   packaging/linux/build-appimage.sh --output dir
 #
@@ -66,8 +66,8 @@ TARGET_DIR=${CARGO_TARGET_DIR:-$REPO_ROOT/target}
 if [ -z "$BINARY" ]; then
     BINARY=$TARGET_DIR/release/$APP_NAME
     if [ "$SKIP_BUILD" -eq 0 ]; then
-        note "Building $APP_NAME $VERSION: cargo build --release --locked -p cajonera"
-        (cd "$REPO_ROOT" && cargo build --release --locked -p cajonera)
+        note "Building $APP_NAME $VERSION: cargo build --release --locked -p dalil"
+        (cd "$REPO_ROOT" && cargo build --release --locked -p dalil)
     elif [ ! -f "$BINARY" ]; then
         die "--skip-build: $BINARY does not exist"
     fi
@@ -75,7 +75,7 @@ fi
 [ -f "$BINARY" ] || die "binary not found: $BINARY"
 check_elf "$BINARY"
 
-APPDIR=$OUTPUT_DIR/Cajonera.AppDir
+APPDIR=$OUTPUT_DIR/Dalil.AppDir
 rm -rf "$APPDIR"
 install_binary "$APPDIR" "$BINARY"
 install_metadata "$APPDIR"
@@ -86,7 +86,7 @@ install_metadata "$APPDIR"
 DESKTOP_FILE=$APPDIR/usr/share/applications/$APP_DESKTOP
 cat >> "$DESKTOP_FILE" <<DESKTOP_EOF
 X-AppImage-Homepage=$(project_url)
-X-AppImage-Name=Cajonera
+X-AppImage-Name=Dalil
 X-AppImage-Version=$VERSION
 X-AppImage-Arch=$ARCH
 X-AppImage-UpdateURL=$(project_url)
@@ -106,7 +106,7 @@ install_app_run_wrapper() {
     rm -f "$APPDIR/AppRun"
     cat > "$APPDIR/AppRun" <<'APP_RUN_EOF'
 #!/bin/sh
-# Cajonera AppImage entry point: prefer the bundled libraries, then exec
+# Dalil AppImage entry point: prefer the bundled libraries, then exec
 # the real binary, preserving arguments and exit status.
 APPDIR=${APPDIR:-$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)}
 export APPDIR
@@ -127,7 +127,7 @@ if [ -d "$APPDIR/usr/lib/xkb-fallback" ]; then
     esac
     unset XKB_LIBS
 fi
-exec "$APPDIR/usr/bin/cajonera" "$@"
+exec "$APPDIR/usr/bin/dalil" "$@"
 APP_RUN_EOF
     chmod +x "$APPDIR/AppRun"
 }
@@ -179,15 +179,12 @@ if [ -z "$APPIMAGETOOL" ]; then
     die "appimagetool not found; install it or use --appdir-only"
 fi
 
-APPIMAGE=$OUTPUT_DIR/Cajonera-${VERSION}-${ARCH}.AppImage
+APPIMAGE=$OUTPUT_DIR/Dalil-${VERSION}-${ARCH}.AppImage
 rm -f "$APPIMAGE" "$APPIMAGE.sha256" "$APPIMAGE.zsync"
-# Lets AppImageUpdate and similar tools fetch only what changed.
-UPDATE_INFO="gh-releases-zsync|javicordero|cajonera|latest|Cajonera-*-$ARCH.AppImage.zsync"
-command -v zsyncmake >/dev/null 2>&1 ||
-    warn "zsyncmake not found: no .zsync file, so this AppImage cannot be a delta update"
-# appimagetool writes the .zsync file in the current directory.
+# No update feed: Dalil is local-only and not published, so the
+# AppImage carries no update information (no upstream feed either).
 ( cd "$OUTPUT_DIR" &&
-    ARCH=$ARCH "$APPIMAGETOOL" -u "$UPDATE_INFO" "$(basename "$APPDIR")" "$(basename "$APPIMAGE")" )
+    ARCH=$ARCH "$APPIMAGETOOL" "$(basename "$APPDIR")" "$(basename "$APPIMAGE")" )
 chmod +x "$APPIMAGE"
 ( cd "$OUTPUT_DIR" && sha256sum "$(basename "$APPIMAGE")" > "$(basename "$APPIMAGE").sha256" )
 

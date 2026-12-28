@@ -25,8 +25,8 @@ function Invoke-Native {
 }
 
 if (-not $SkipBuild) {
-    Write-Host 'Building the release binary: cargo build --release --locked -p cajonera'
-    Invoke-Native { cargo build --release --locked -p cajonera }
+    Write-Host 'Building the release binary: cargo build --release --locked -p dalil'
+    Invoke-Native { cargo build --release --locked -p dalil }
     if ($script:NativeExitCode -ne 0) {
         Write-Error "cargo build failed with code $script:NativeExitCode." -ErrorAction Continue
         exit $script:NativeExitCode
@@ -73,7 +73,7 @@ if ($Iscc) {
 }
 
 Write-Host "Compiling the installer with ISCC: $isccPath"
-Invoke-Native { & $isccPath 'packaging\cajonera.iss' }
+Invoke-Native { & $isccPath 'packaging\dalil.iss' }
 if ($script:NativeExitCode -ne 0) {
     Write-Error "ISCC failed with code $script:NativeExitCode." -ErrorAction Continue
     exit $script:NativeExitCode

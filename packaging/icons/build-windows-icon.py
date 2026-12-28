@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Generates packaging/windows/cajonera.ico from the product PNG icons.
+"""Generates packaging/windows/dalil.ico from the product PNG icons.
 
-Source of truth: assets/icons/png/cajonera-{16,24,32,48,64,128,256}.png, the
+Source of truth: assets/icons/png/dalil-{16,24,32,48,64,128,256}.png, the
 product icon assets used by the application. The drawings are not recoloured
 or redrawn: the existing PNG bytes are packed into an ICO container.
 
@@ -18,7 +18,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 SOURCE_DIR = REPO / "assets/icons/png"
-ICO = REPO / "packaging/windows/cajonera.ico"
+ICO = REPO / "packaging/windows/dalil.ico"
 ICO_SIZES = (16, 24, 32, 48, 64, 128, 256)
 
 
@@ -37,7 +37,7 @@ def read_png_size(data: bytes, path: Path) -> int:
 def main() -> None:
     images: list[tuple[int, bytes]] = []
     for size in ICO_SIZES:
-        path = SOURCE_DIR / f"cajonera-{size}.png"
+        path = SOURCE_DIR / f"dalil-{size}.png"
         data = path.read_bytes()
         width = read_png_size(data, path)
         if width != size:

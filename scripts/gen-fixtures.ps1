@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Generates reproducible fixture trees for Cajonera tests and benchmarks (Windows host).
+    Generates reproducible fixture trees for Dalil tests and benchmarks (Windows host).
 
 .DESCRIPTION
     Creates the standard fixture sets under an explicitly passed target directory:
@@ -14,10 +14,10 @@
     parent of any of those. Nothing is written outside the target directory.
 
 .EXAMPLE
-    .\scripts\gen-fixtures.ps1 -Target D:\fixtures\cajonera
+    .\scripts\gen-fixtures.ps1 -Target D:\fixtures\dalil
 
 .EXAMPLE
-    .\scripts\gen-fixtures.ps1 -Target D:\fixtures\cajonera -Sets small,deep -SmallCount 10 -DeepLevels 5 -Recreate
+    .\scripts\gen-fixtures.ps1 -Target D:\fixtures\dalil -Sets small,deep -SmallCount 10 -DeepLevels 5 -Recreate
 #>
 [CmdletBinding()]
 param(
@@ -240,7 +240,7 @@ if ([string]::IsNullOrWhiteSpace($Target)) {
 $root = Assert-SafeTarget $Target
 [void][System.IO.Directory]::CreateDirectory($root)
 
-$manifestPath = Join-Path $root '.cajonera-fixtures.json'
+$manifestPath = Join-Path $root '.dalil-fixtures.json'
 $manifest = @{}
 if (Test-Path -LiteralPath $manifestPath) {
     try {

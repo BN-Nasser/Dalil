@@ -10,10 +10,12 @@
 
 REPO_ROOT=$(CDPATH= cd -- "$LINUX_DIR/../.." && pwd)
 PACKAGING_DIR=$LINUX_DIR
-APP_NAME=cajonera
+APP_NAME=dalil
 APP_DESKTOP=$APP_NAME.desktop
 CARGO_TOML=$REPO_ROOT/Cargo.toml
-PROJECT_URL=https://github.com/javicordero/cajonera
+# No public project URL yet (local only, not published). Upstream:
+# Cajonera by Javi Cordero, MIT - see README.md attribution.
+PROJECT_URL=
 
 die() {
     printf 'error: %s\n' "$*" >&2
@@ -96,7 +98,7 @@ install_metadata() {
     done
 }
 
-# Installs the compiled binary as usr/bin/cajonera.
+# Installs the compiled binary as usr/bin/dalil.
 # Args: staging root, binary path.
 install_binary() {
     root=$1
@@ -170,7 +172,7 @@ install_docs() {
     url=$(project_url)
     {
         printf 'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n'
-        printf 'Upstream-Name: Cajonera\n'
+        printf 'Upstream-Name: Dalil\n'
         if [ -n "$url" ]; then printf 'Source: %s\n' "$url"; fi
         printf 'Files: *\n'
         printf 'Copyright: 2026 Javier Cordero\n'

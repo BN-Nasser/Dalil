@@ -214,7 +214,7 @@ class TestCandidateEvidence(unittest.TestCase):
             "status": "completed",
             "run_attempt": 1,
             "path": ".github/workflows/release.yml",
-            "head_repository": {"full_name": "javicordero/cajonera"},
+            "head_repository": {"full_name": "example/dalil"},
         }
         run.update(overrides)
         return run
@@ -223,14 +223,14 @@ class TestCandidateEvidence(unittest.TestCase):
         return {
             "jobs": [
                 {
-                    "name": "build (ubuntu-22.04, linux, cajonera)",
+                    "name": "build (ubuntu-22.04, linux, dalil)",
                     "status": "completed",
                     "conclusion": "success",
                     "run_attempt": 1,
                     "labels": ["ubuntu-22.04"],
                 },
                 {
-                    "name": "build (windows-latest, windows, cajonera.exe)",
+                    "name": "build (windows-latest, windows, dalil.exe)",
                     "status": "completed",
                     "conclusion": "success",
                     "run_attempt": 1,
@@ -242,8 +242,8 @@ class TestCandidateEvidence(unittest.TestCase):
     def test_valid_candidate_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             dist = Path(tmp)
-            (dist / "cajonera-linux-x86_64.bin").write_bytes(b"linux")
-            (dist / "cajonera-windows-x86_64.bin").write_bytes(b"win")
+            (dist / "dalil-linux-x86_64.bin").write_bytes(b"linux")
+            (dist / "dalil-windows-x86_64.bin").write_bytes(b"win")
 
             def fake_api(endpoint):
                 if endpoint.endswith("/jobs?per_page=100"):
@@ -251,10 +251,10 @@ class TestCandidateEvidence(unittest.TestCase):
                 return self._base_run()
 
             res = rp.verify_candidate_evidence(
-                "javicordero/cajonera",
+                "example/dalil",
                 "42",
                 "abc123",
-                "cajonera",
+                "dalil",
                 ["ubuntu-22.04", "windows-latest"],
                 dist,
                 api_fn=fake_api,
@@ -265,8 +265,8 @@ class TestCandidateEvidence(unittest.TestCase):
     def test_wrong_sha_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             dist = Path(tmp)
-            (dist / "cajonera-linux-x86_64.bin").write_bytes(b"linux")
-            (dist / "cajonera-windows-x86_64.bin").write_bytes(b"win")
+            (dist / "dalil-linux-x86_64.bin").write_bytes(b"linux")
+            (dist / "dalil-windows-x86_64.bin").write_bytes(b"win")
 
             def fake_api(endpoint):
                 if endpoint.endswith("/jobs?per_page=100"):
@@ -275,10 +275,10 @@ class TestCandidateEvidence(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "sha"):
                 rp.verify_candidate_evidence(
-                    "javicordero/cajonera",
+                    "example/dalil",
                     "42",
                     "abc123",
-                    "cajonera",
+                    "dalil",
                     ["ubuntu-22.04", "windows-latest"],
                     dist,
                     api_fn=fake_api,
@@ -287,8 +287,8 @@ class TestCandidateEvidence(unittest.TestCase):
     def test_wrong_runner_os_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             dist = Path(tmp)
-            (dist / "cajonera-linux-x86_64.bin").write_bytes(b"linux")
-            (dist / "cajonera-windows-x86_64.bin").write_bytes(b"win")
+            (dist / "dalil-linux-x86_64.bin").write_bytes(b"linux")
+            (dist / "dalil-windows-x86_64.bin").write_bytes(b"win")
 
             def fake_api(endpoint):
                 if endpoint.endswith("/jobs?per_page=100"):
@@ -299,10 +299,10 @@ class TestCandidateEvidence(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "ubuntu-22.04"):
                 rp.verify_candidate_evidence(
-                    "javicordero/cajonera",
+                    "example/dalil",
                     "42",
                     "abc123",
-                    "cajonera",
+                    "dalil",
                     ["ubuntu-22.04", "windows-latest"],
                     dist,
                     api_fn=fake_api,
@@ -311,8 +311,8 @@ class TestCandidateEvidence(unittest.TestCase):
     def test_retry_attempt_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             dist = Path(tmp)
-            (dist / "cajonera-linux-x86_64.bin").write_bytes(b"linux")
-            (dist / "cajonera-windows-x86_64.bin").write_bytes(b"win")
+            (dist / "dalil-linux-x86_64.bin").write_bytes(b"linux")
+            (dist / "dalil-windows-x86_64.bin").write_bytes(b"win")
 
             def fake_api(endpoint):
                 if endpoint.endswith("/jobs?per_page=100"):
@@ -321,10 +321,10 @@ class TestCandidateEvidence(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "attempt"):
                 rp.verify_candidate_evidence(
-                    "javicordero/cajonera",
+                    "example/dalil",
                     "42",
                     "abc123",
-                    "cajonera",
+                    "dalil",
                     ["ubuntu-22.04", "windows-latest"],
                     dist,
                     api_fn=fake_api,

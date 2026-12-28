@@ -40,3 +40,6 @@ packaging/linux/out/
 
 # Local demo / social videos (never committed)
 videos/
+.secrets/
+
+dist/

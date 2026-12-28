@@ -1,0 +1,1889 @@
+//! Layout: the window tree and every region it composes.
+
+use super::keys::{
+    activate_pane, dismiss_transients, mouse_nav, mouse_nav_pane, open_context_menu, shortcut,
+};
+use super::overlays::{
+    confirm_overlay, conflict_overlay, context_menu, dialog_overlay, journal_cleanup_overlay,
+    name_dialog_overlay, search_results_body, task_center, toasts,
+};
+use super::*;
+use std::rc::Rc;
+
+use rune_kit::ScrollBar as _;
+
+/// The root shell view: tab strip, body and status bar, with every overlay rendered last
+/// (design §2.9 z-order: content, peek, menus, dialogs, toasts).
+pub fn view(s: &AppState, m: &ShellView) -> El {
+    // ThemeMode::System resolves from the OS value app::view copied into AppState.
+    let appearance = s.appearance();
+    let p = appearance.palette();
+    let custom = theme::custom();
+    let mut root = col()
+        .key("shell")
+        .dir(if crate::i18n::current().is_rtl() {
+            rune::Direction::Rtl
+        } else {
+            rune::Direction::Ltr
+        })
+        .w_full()
+        .h_full()
+        // Window-wide shortcuts. A key layer hears keys wherever focus is, and is
+        // inactive behind a modal, so dialogs and menus keep their own keys.
+        .key_layer(|s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| shortcut(s, ev, tx))
+        .on_escape(|s: &mut AppState, tx: &mut Tx| {
+            if !dismiss_transients(s, tx) {
+                tx.blur();
+            }
+        })
+        // Extra mouse buttons 8/9 anywhere outside a pane (sidebar, tab
+        // strip, status bar): navigate the active pane. Inside a pane the
+        // pane's own handler consumes the press first, so nothing doubles.
+        .on_button(|s: &mut AppState, button, _tx| mouse_nav(s, button));
+    // A translucent window has no root fill: each region paints its own, once.
+    if !custom.translucent() {
+        root = root.fill(p.bg.ink());
+    }
+
+    if let Some(backdrop) = &s.backdrop_pixels {
+        root = root.child(
+            el().key("shell/backdrop")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .pixels_fit(backdrop, rune::SurfaceFit::Fill)
+                .opacity(custom.image_opacity(f32::from(p.bg.a) / 255.0))
+                .paint_order(-10)
+                .a11y_hidden(),
+        );
+    }
+
+    // The tab strip is always visible in v1, even with one tab (design §2.1).
+    let locale = crate::i18n::current();
+    root = rune_updater::pill!(
+        on_press,
+        root,
+        locale == crate::i18n::Locale::Es,
+        p.accent.ink(),
+        s.ops.is_empty(),
+        |s: &mut AppState, tx: &mut rune::Tx| {
+            if s.ops.is_empty() && rune_updater::restart() {
+                tx.quit();
+            }
+        }
+    );
+    let chrome = s.chrome_insets.get();
+    root = root.child(rune::memo(
+        "tab-strip",
+        (
+            &m.tabs,
+            appearance,
+            custom,
+            locale,
+            chrome.0.to_bits(),
+            chrome.1.to_bits(),
+            chrome.2,
+        ),
+        || tabs::tab_strip(&m.tabs, appearance, chrome),
+    ));
+
+    let lift_chrome = m.panes.len() == 1;
+    if lift_chrome && let Some(pane) = m.panes.first() {
+        let id = pane.id;
+        let searching = pane.active && s.search.is_some();
+        let mut chrome_top = col()
+            .key("shell/chrome-top")
+            .w_full()
+            .shrink()
+            .on_layout(move |s: &mut AppState, rect: [f32; 4]| {
+                let room = toolbar::Room::for_width(rect[2]);
+                if s.pane_room.get(&id) != Some(&room) {
+                    s.pane_room.insert(id, room);
+                }
+            })
+            .child(toolbar::toolbar(
+                &pane.toolbar,
+                s.recursive_search,
+                s.pane_room.get(&id).copied().unwrap_or_default(),
+                appearance,
+            ));
+        if !searching {
+            chrome_top = chrome_top.child(command_bar::view(s, pane, appearance, m.narrow, true));
+        }
+        root = root.child(chrome_top);
+    }
+
+    let mut body = row().key("shell/body").w_full().grow(1.0).min_h(0.0);
+    if !m.sidebar_collapsed && !m.narrow {
+        body = body.child(sidebar::sidebar(s, &m.sidebar, appearance));
+        body = body.child(split_divider(appearance, "sidebar"));
+    }
+    let mut work = row()
+        .key("shell/work")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(main_area(s, m, appearance));
+    if m.inspector_open && !m.narrow {
+        work = work.child(split_divider(appearance, "inspector"));
+        work = work.child(inspector(s, m, appearance));
+    }
+    // The drawer takes its own space beside the sidebar. It never covers a row, the
+    // edge where a drag scrolls a view ends above it, and the sidebar stays put.
+    let mut area = col()
+        .key("shell/area")
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .min_h(0.0)
+        .child(work);
+    if crate::drawer::visible(s) {
+        area = area.child(drawer::view(s, appearance));
+    }
+    root = root.child(body.child(area));
+
+    let mut status = m.status.clone();
+    if let Some(files) = s.files_pane() {
+        let summary = files.summary();
+        status.items = files.entries().len() as u64;
+        status.selected = summary.count;
+        status.selected_size = summary.size;
+    }
+    status.recovered_tasks = s.recovered_operations().len() as u32;
+    root = root.child(rune::memo(
+        "status-bar",
+        (&status, appearance, custom, locale),
+        || status::status_bar(&status, appearance),
+    ));
+
+    // Overlays, bottom to top.
+    if m.narrow && m.sidebar_collapsed && m.sidebar_peek {
+        root = root.child(sidebar_peek(s, m, appearance));
+    }
+    if m.narrow && m.inspector_open {
+        root = root.child(inspector_sheet(s, m, appearance));
+    }
+    if m.overlays.task_center {
+        root = root.child(task_center(s, appearance));
+    }
+    if let Some(pane) = m.panes.iter().find(|pane| pane.toolbar.overflow_open)
+        && s.floating_menu.draws_overflow_in_window(pane.id)
+    {
+        root = root.child(toolbar::overflow_menu(
+            &pane.toolbar,
+            s.window_size.get().1,
+            appearance,
+        ));
+    }
+    if m.overlays.layouts_open {
+        root = root.child(toolbar::layouts_popover(s, appearance));
+    }
+    if let Some(menu) = &m.overlays.menu
+        && s.floating_menu.draws_in_window(m.overlays.menu_serial)
+    {
+        if let Some((x, y)) = m.overlays.menu_point {
+            root = root.child(el().key("menu-anchor").absolute(x, y).size(1.0, 1.0));
+        }
+        root = root.child(context_menu(
+            menu,
+            m.overlays.menu_point,
+            m.overlays.menu_trigger.as_deref(),
+            s.window_size.get().1,
+            appearance,
+        ));
+    }
+    // Spring-loaded folder cascade panels sit above content but below menus,
+    // dialogs and toasts.
+    for cascade_panel in cascade::panels(s, appearance) {
+        root = root.child(cascade_panel);
+    }
+    if s.clean.open {
+        root = root.child(clean::view(s, appearance));
+    }
+    if s.undo.open {
+        root = root.child(undo::view(s, appearance));
+    }
+    if m.overlays.preferences.is_some() && !m.overlays.window.visible {
+        return preferences::view(s, appearance);
+    }
+    if let Some(dialog) = &m.overlays.dialog {
+        root = root.child(dialog_overlay(dialog, appearance));
+    }
+    if let Some(dialog) = &m.overlays.name_dialog {
+        root = root.child(name_dialog_overlay(dialog, appearance));
+    }
+    if let Some(confirm) = &m.overlays.confirm {
+        root = root.child(confirm_overlay(confirm, appearance));
+    }
+    if let Some(properties) = &m.overlays.properties {
+        root = root.child(properties::view(s, properties, appearance));
+    }
+    if let Some(dialog) = &m.overlays.sidebar_properties
+        && !m.overlays.sidebar_props_window
+    {
+        root = root.child(sidebar_properties::view(s, dialog, appearance));
+    }
+    if let Some(bm_overlay) = bookmarks::overlays(s, appearance) {
+        root = root.child(bm_overlay);
+    }
+    // Journal cleanup only exists after the user asked for it; the confirm
+    // dialog is the only path that ever deletes anything.
+    if s.journal_cleanup_pending {
+        root = root.child(journal_cleanup_overlay(s, appearance));
+    }
+    if s.conflict.is_some() {
+        root = root.child(conflict_overlay(s, appearance));
+    }
+    if let Some(medium_overlay) = dalil_medium::overlay_view(s, appearance) {
+        root = root.child(medium_overlay);
+    }
+    if let Some(hard_overlay) = dalil_hard::overlay_view(s, appearance) {
+        root = root.child(hard_overlay);
+    }
+    if !m.overlays.toasts.is_empty() {
+        // Over the drawer they would cover the button that clears it.
+        let bottom = if crate::drawer::visible(s) {
+            metrics::STATUS + drawer::height(s) + 16.0
+        } else {
+            16.0
+        };
+        root = root.child(toasts(&m.overlays.toasts, bottom, appearance));
+    }
+
+    root
+}
+
+pub(super) fn main_area(s: &AppState, m: &ShellView, appearance: theme::Appearance) -> El {
+    let mut main = col().key("main").grow(1.0).min_w(0.0).h_full().min_h(0.0);
+    if s.medium.view.is_some() {
+        return main.child(dalil_medium::view(s, appearance));
+    }
+    if s.easy.active.is_some() {
+        return main.child(dalil_easy::view(s, appearance));
+    }
+    if s.bookmarks.active {
+        return main.child(bookmarks::view(s, appearance));
+    }
+    if s.tags.active_tag.is_some() {
+        return main.child(tags::view(s, appearance));
+    }
+    #[cfg(any(windows, target_os = "linux"))]
+    if s.trash.open {
+        return main.child(trash::view(s, appearance));
+    }
+    let show_chrome = m.panes.len() != 1;
+    if let Some(tab) = s.workspace.active_tab()
+        && pane_tree_matches(&tab.root, &m.panes)
+    {
+        main = main.child(render_pane_node(
+            s,
+            &tab.root,
+            &m.panes,
+            appearance,
+            m.narrow,
+            show_chrome,
+            "root",
+        ));
+    } else if m.panes.len() >= 2 {
+        let mut panes = row().key("panes").w_full().h_full().min_h(0.0);
+        for (i, pane) in m.panes.iter().enumerate() {
+            if i > 0 {
+                panes = panes.child(split_divider(appearance, "panes"));
+            }
+            panes = panes.child(pane_view(s, pane, appearance, m.narrow, true));
+        }
+        main = main.child(panes);
+    } else if let Some(pane) = m.panes.first() {
+        main = main.child(pane_view(s, pane, appearance, m.narrow, show_chrome));
+    }
+    main
+}
+
+fn pane_tree_matches(node: &dalil_core::PaneNode, panes: &[PaneView]) -> bool {
+    let leaves = dalil_core::session::pane_leaves(node);
+    leaves.len() == panes.len()
+        && leaves
+            .iter()
+            .all(|id| panes.iter().any(|pane| pane.id == id.0))
+}
+
+fn render_pane_node(
+    s: &AppState,
+    node: &dalil_core::PaneNode,
+    panes: &[PaneView],
+    appearance: theme::Appearance,
+    narrow: bool,
+    show_chrome: bool,
+    path: &str,
+) -> El {
+    match node {
+        dalil_core::PaneNode::Leaf(pane) => match panes.iter().find(|p| p.id == pane.id.0) {
+            Some(pv) => pane_view(s, pv, appearance, narrow, show_chrome),
+            None => el().grow(1.0),
+        },
+        dalil_core::PaneNode::Split {
+            axis,
+            ratio,
+            first,
+            second,
+        } => {
+            let ratio = dalil_core::session::clamp_ratio(*ratio);
+            let first_path = format!("{path}/0");
+            let second_path = format!("{path}/1");
+            let first_el = render_pane_node(
+                s,
+                first,
+                panes,
+                appearance,
+                narrow,
+                show_chrome,
+                &first_path,
+            );
+            let second_el = render_pane_node(
+                s,
+                second,
+                panes,
+                appearance,
+                narrow,
+                show_chrome,
+                &second_path,
+            );
+            let divider_id = if path == "root" {
+                "panes".to_owned()
+            } else {
+                format!("panes-{path}")
+            };
+            match axis {
+                dalil_core::SplitAxis::Horizontal => row()
+                    .key(format!("split/{path}"))
+                    .grow(1.0)
+                    .w_full()
+                    .h_full()
+                    .min_w(0.0)
+                    .min_h(0.0)
+                    .child(
+                        col()
+                            .key(format!("slot/{path}/0"))
+                            .grow(ratio)
+                            .h_full()
+                            .min_w(0.0)
+                            .min_h(0.0)
+                            .child(first_el),
+                    )
+                    .child(split_divider_owned(appearance, divider_id))
+                    .child(
+                        col()
+                            .key(format!("slot/{path}/1"))
+                            .grow(1.0 - ratio)
+                            .h_full()
+                            .min_w(0.0)
+                            .min_h(0.0)
+                            .child(second_el),
+                    ),
+                dalil_core::SplitAxis::Vertical => col()
+                    .key(format!("split/{path}"))
+                    .grow(1.0)
+                    .w_full()
+                    .h_full()
+                    .min_w(0.0)
+                    .min_h(0.0)
+                    .child(
+                        col()
+                            .key(format!("slot/{path}/0"))
+                            .grow(ratio)
+                            .w_full()
+                            .min_w(0.0)
+                            .min_h(0.0)
+                            .child(first_el),
+                    )
+                    .child(split_divider_horizontal(appearance, divider_id))
+                    .child(
+                        col()
+                            .key(format!("slot/{path}/1"))
+                            .grow(1.0 - ratio)
+                            .w_full()
+                            .min_w(0.0)
+                            .min_h(0.0)
+                            .child(second_el),
+                    ),
+            }
+        }
+    }
+}
+
+pub(super) fn split_divider(appearance: theme::Appearance, id: &'static str) -> El {
+    split_divider_owned(appearance, id.to_owned())
+}
+
+fn split_divider_owned(appearance: theme::Appearance, id: String) -> El {
+    let p = appearance.palette();
+    if id == "sidebar" {
+        return el()
+            .key(format!("divider/{id}"))
+            .w(1.0)
+            .h_full()
+            .fill(p.border_subtle.ink());
+    }
+    divider_backing(appearance, row())
+        .key(format!("divider/{id}"))
+        .w(metrics::DIVIDER_HIT)
+        .h_full()
+        .justify_center()
+        .hover_fill(p.accent_muted.ink())
+        .animate_layout()
+        .frame_motion(rune::tok::motion::REFLOW)
+        .child(el().w(1.0).h_full().fill(p.border_subtle.ink()))
+}
+
+/// Over a background image or in a translucent window the divider strip is a region of its
+/// own. Without a fill the image would show there at full strength.
+fn divider_backing(appearance: theme::Appearance, strip: El) -> El {
+    let custom = theme::custom();
+    if custom.translucent() || custom.has_background_image {
+        strip.fill(theme::window_fill(appearance.palette().bg).ink())
+    } else {
+        strip
+    }
+}
+
+fn split_divider_horizontal(appearance: theme::Appearance, id: String) -> El {
+    let p = appearance.palette();
+    divider_backing(appearance, col())
+        .key(format!("divider/{id}"))
+        .w_full()
+        .h(metrics::DIVIDER_HIT)
+        .justify_center()
+        .hover_fill(p.accent_muted.ink())
+        .animate_layout()
+        .frame_motion(rune::tok::motion::REFLOW)
+        .child(el().w_full().h(1.0).fill(p.border_subtle.ink()))
+}
+
+/// Travel of a touchpad, in points, that zooms icons as much as one wheel notch.
+const TOUCHPAD_NOTCH: f32 = 40.0;
+
+pub(super) fn pane_view(
+    s: &AppState,
+    pane: &PaneView,
+    appearance: theme::Appearance,
+    narrow: bool,
+    show_chrome: bool,
+) -> El {
+    let p = appearance.palette();
+    let id = pane.id;
+    // Clip the pane content to its own box: a toolbar wider than the pane
+    // (the inspector can shrink it faster than its fixed-width search field)
+    // must never paint over the neighbouring divider or inspector panel.
+    let is_swap_target = s.drag_pane_hover == Some(dalil_core::PaneId(id));
+    let searching = pane.active && s.search.is_some();
+    let mut view = col()
+        .key(format!("pane/{}", pane.id))
+        .grow(1.0)
+        .h_full()
+        .min_h(if narrow { 0.0 } else { metrics::PANE_MIN })
+        .min_w(if narrow { 0.0 } else { metrics::PANE_MIN })
+        .clip_soft(0.0)
+        .animate_layout()
+        .frame_motion(rune::tok::motion::REFLOW)
+        .on_layout(move |s: &mut AppState, rect: [f32; 4]| {
+            let room = toolbar::Room::for_width(rect[2]);
+            if s.pane_room.get(&id) != Some(&room) {
+                s.pane_room.insert(id, room);
+            }
+        })
+        .transition(rune::Transition::opacity())
+        .transition_motion(
+            rune::Curve::tween(0.16, rune::Easing::EASE_OUT),
+            rune::Curve::tween(0.10, rune::Easing::EASE_IN),
+        )
+        .accepts_payload(move |_s: &AppState, payload: &rune::DragPayload| {
+            payload
+                .downcast_ref::<toolbar::PaneDrag>()
+                .is_some_and(|drag| drag.0 != id)
+        })
+        .on_payload_hover(
+            move |s: &mut AppState, hover: &rune::PayloadHover, _tx: &mut Tx| {
+                let target = dalil_core::PaneId(id);
+                if hover.over() {
+                    s.drag_pane_hover = Some(target);
+                } else if s.drag_pane_hover == Some(target) {
+                    s.drag_pane_hover = None;
+                }
+            },
+        )
+        .on_payload_drop(
+            move |s: &mut AppState,
+                  payload: &rune::DragPayload,
+                  _: rune::PointerEvent,
+                  tx: &mut Tx| {
+                s.drag_pane_hover = None;
+                if let Some(drag) = payload.downcast_ref::<toolbar::PaneDrag>() {
+                    tx.animated();
+                    s.swap_panes(dalil_core::PaneId(drag.0), dalil_core::PaneId(id));
+                }
+            },
+        )
+        // A press anywhere inside switches the keyboard to this pane before the
+        // pressed control runs, so toolbar actions always target the pane you used.
+        .on_any_press(move |s: &mut AppState, button, press, tx| {
+            let inside =
+                press.x >= 0.0 && press.y >= 0.0 && press.x <= press.w && press.y <= press.h;
+            // Activating swaps an inactive pane's file view for the live one,
+            // which would drop the element under the pointer mid-gesture. A
+            // primary press there waits for the release (or becomes a drag).
+            let top_chrome = if show_chrome {
+                metrics::TOOLBAR + if searching { 0.0 } else { metrics::COMMAND_BAR }
+            } else {
+                0.0
+            };
+            let in_files = button == rune::PointerButton::Primary
+                && press.y > top_chrome
+                && s.files.contains_key(&dalil_core::PaneId(id));
+            if inside && !(in_files && s.active_pane_id() != Some(dalil_core::PaneId(id))) {
+                if s.active_pane_id() != Some(dalil_core::PaneId(id)) {
+                    tx.animated();
+                }
+                activate_pane(s, id);
+            }
+        })
+        // Right click anywhere in the pane: the file rows already make the
+        // clicked entry the selection, so the menu only has to be built.
+        .on_secondary_press(move |s: &mut AppState, press, tx| {
+            activate_pane(s, id);
+            open_context_menu(s, Some((press.x, press.y)), tx);
+        })
+        // Mouse buttons 8/9 inside this pane: back/forward in this pane's
+        // own history (the press activates the pane first).
+        .on_button(move |s: &mut AppState, button, _tx| mouse_nav_pane(s, id, button));
+    let translucent = theme::custom().translucent();
+    if !translucent {
+        view = view.fill(p.bg.ink());
+    }
+    if is_swap_target {
+        view = view.border(2.0, p.accent.ink());
+    }
+    if show_chrome {
+        view = view.child(toolbar::toolbar(
+            &pane.toolbar,
+            s.recursive_search,
+            s.pane_room.get(&id).copied().unwrap_or_default(),
+            appearance,
+        ));
+        if !searching {
+            view = view.child(command_bar::view(s, pane, appearance, narrow, false));
+        }
+    }
+    let content = pane_content(s, pane, appearance, narrow);
+    let content = if pane.active {
+        content
+    } else {
+        content.opacity(theme::OPACITY_INACTIVE)
+    };
+    if !translucent {
+        return view.child(content);
+    }
+    // The fill goes outside the inactive-pane dimming, so both panes match.
+    view.child(
+        col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .fill(theme::window_fill(p.bg).ink())
+            .child(content),
+    )
+}
+
+pub(super) fn pane_content(
+    s: &AppState,
+    pane: &PaneView,
+    appearance: theme::Appearance,
+    narrow: bool,
+) -> El {
+    let p = appearance.palette();
+    // The active pane goes through the AppState FilesHost (its actions become
+    // navigation in poll). Every other pane that still has its mounted FilesPane
+    // renders the same virtualized file view through that pane's host instead of
+    // the placeholder that builds every row; a press activates it first, so the
+    // next frame routes keys and actions to it. Only panes without a mounted view
+    // fall back to the read-only projection.
+    let mounted = s.files.contains_key(&dalil_core::PaneId(pane.id));
+    // Design B: an active recursive search replaces the file view with its
+    // results at full pane width; the local filter still renders through
+    // the file view below.
+    let body = if pane.active && s.search.is_some() {
+        search_results_body(s, appearance)
+    } else if pane.active && s.files_pane().is_some() {
+        files::view(s)
+    } else if mounted {
+        inactive_files_view(s, pane, appearance, narrow)
+    } else {
+        match pane.content.state {
+            PaneLoadState::Empty => empty_state(appearance),
+            PaneLoadState::Loading => loading_state(appearance),
+            PaneLoadState::Failed => error_state(pane, appearance),
+            PaneLoadState::Ready => empty_state(appearance),
+        }
+    };
+    // The active pane takes no drag of its own rows, only what comes from the drawer.
+    let drawer_drop_dir = (pane.active && s.search.is_none())
+        .then(|| s.pane(dalil_core::PaneId(pane.id)))
+        .flatten()
+        .map(|p| p.nav.current.clone());
+    let inactive_drop_dir = if !pane.active {
+        s.pane(dalil_core::PaneId(pane.id))
+            .map(|p| p.nav.current.clone())
+    } else {
+        None
+    };
+    let mut content = col()
+        .key(format!("pane/{}/content", pane.id))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(body);
+    if !theme::custom().translucent() {
+        content = content.fill(p.bg.ink());
+    }
+    // Rows and tiles handle their own right click, so this one only sees empty
+    // space: it deselects, as a left click there does, and opens the folder menu.
+    let pane_id = pane.id;
+    content = content.on_secondary_press(move |s: &mut AppState, press, tx| {
+        activate_pane(s, pane_id);
+        if let Some(files) = s.files.get_mut(&dalil_core::PaneId(pane_id)) {
+            files.files_mut().selection.none();
+        }
+        open_context_menu(s, Some((press.x, press.y)), tx);
+    });
+    let icons = s
+        .files
+        .get(&dalil_core::PaneId(pane_id))
+        .is_some_and(|files| files.mode() == dalil_core::ViewMode::Grid);
+    if icons {
+        content = content.on_wheel(|s: &mut AppState, wheel: rune::WheelEvent, _tx| {
+            let mods = wheel.mods;
+            if !(mods.ctrl || mods.cmd) || mods.alt || mods.shift {
+                return false;
+            }
+            s.zoom_icons(wheel.ticks.unwrap_or(wheel.dy / TOUCHPAD_NOTCH));
+            true
+        });
+    }
+    if let Some(dir) = drawer_drop_dir {
+        content = drawer::pane_target(s, content, dir, &p);
+    }
+    if let Some(dir) = inactive_drop_dir {
+        let accept_dir = dir.clone();
+        let hover_dir = dir.clone();
+        let drop_dir = dir;
+        let anchor = format!("pane/{}/content", pane.id);
+        let id = pane.id;
+        content = content
+            .on_press(move |s: &mut AppState, tx: &mut Tx| {
+                tx.animated();
+                activate_pane(s, id);
+            })
+            .accepts_payload(move |_s: &AppState, payload: &rune::DragPayload| {
+                crate::files_drag::accepts_payload(payload, &accept_dir)
+            })
+            .on_payload_hover(
+                move |s: &mut AppState, hover: &rune::PayloadHover, tx: &mut Tx| {
+                    crate::files_drag::hover(s, &hover_dir, &anchor, None, false, hover.over(), tx);
+                },
+            )
+            .on_payload_drop(
+                move |s: &mut AppState,
+                      payload: &rune::DragPayload,
+                      _: rune::PointerEvent,
+                      tx: &mut Tx| {
+                    let Some(drag) = payload.downcast_ref::<crate::files_drag::FileDrag>() else {
+                        return;
+                    };
+                    let mods = tx.mods();
+                    crate::files_drag::drop_on_target(s, drag, &drop_dir, mods.ctrl || mods.cmd);
+                },
+            );
+    }
+    content
+}
+
+/// Read-only virtualized projection of another split pane's mounted \`FilesPane\`.
+///
+/// Rune registers one state type per window for virtual rows, and the active pane
+/// renders through AppState's FilesHost; the same window cannot mount a second
+/// virtual list typed for \`FilesPane\`. So this reads that pane's FilesPane from
+/// AppState inside AppState-typed row closures: one mounted window of rows instead
+/// of building the whole listing, sharing the empty/loading states. The full-pane
+/// error panel is not shared because \`empty::error_panel\` needs a FilesHost of the
+/// window's state type.
+pub(super) fn inactive_files_view(
+    s: &AppState,
+    pane: &PaneView,
+    appearance: theme::Appearance,
+    narrow: bool,
+) -> El {
+    let listing = inactive_listing(s, pane, appearance, narrow);
+    match s.files.get(&dalil_core::PaneId(pane.id)) {
+        Some(files) if files.mode() == dalil_core::ViewMode::Columns => {
+            files::columns::render(s, files.files(), files.entries(), pane.id, listing)
+        }
+        _ => listing,
+    }
+}
+
+fn inactive_listing(
+    s: &AppState,
+    pane: &PaneView,
+    appearance: theme::Appearance,
+    narrow: bool,
+) -> El {
+    let p = appearance.palette();
+    let id = dalil_core::PaneId(pane.id);
+    let Some(files) = s.files.get(&id) else {
+        return empty_state(appearance);
+    };
+    match &files.files().listing {
+        files::ListingUi::Failed { .. } => return error_state(pane, appearance),
+        files::ListingUi::Loading if files.entries().is_empty() => {
+            return loading_state(appearance);
+        }
+        _ => {}
+    }
+    if files.entries().is_empty() {
+        return match files.filter_query() {
+            Some(query) if !query.is_empty() => files::empty::no_results(&p, query),
+            _ if files.mode() == dalil_core::ViewMode::Photos => files::photos::no_photos(&p),
+            _ => files::empty::empty_folder(&p),
+        };
+    }
+
+    let count = files.entries().len();
+    let version = files.files().rows_version.unwrap_or(0);
+    match files.mode() {
+        dalil_core::ViewMode::Grid => {
+            return inactive_grid_view(files, pane.id, appearance);
+        }
+        dalil_core::ViewMode::Photos => {
+            return files::photos::render(s, files.files(), files.entries(), pane.id, false);
+        }
+        dalil_core::ViewMode::List | dalil_core::ViewMode::Columns => {
+            return inactive_list_view(files, pane.id, count, version, appearance);
+        }
+        dalil_core::ViewMode::Details => {}
+    }
+
+    let row_h = INACTIVE_DETAILS_ROW;
+    let mut rows = col()
+        .key(format!("pane/{}/files/rows", pane.id))
+        .w_full()
+        .growth(GrowthSpec::default())
+        .virtual_rows(
+            count,
+            row_h,
+            move |s: &AppState, i| {
+                s.files
+                    .get(&id)
+                    .and_then(|files| files.entries().get(i))
+                    .map(|entry| files::row_key(&entry.path))
+                    .unwrap_or_default()
+            },
+            move |s: &AppState, i| inactive_row(s, id, i, appearance, narrow, true),
+        )
+        // rows_version bumps exactly when the keys rekey, so the append-only
+        // promise holds while the listing streams in.
+        .virtual_rows_version(version)
+        .virtual_rows_append_only();
+
+    rows = rows.virtual_overscan(1.0, 0.5);
+
+    col()
+        .key(format!("pane/{}/files", pane.id))
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .child(inactive_header(appearance, narrow))
+        .child(inactive_viewport(
+            files,
+            pane.id,
+            "files",
+            rows,
+            &DETAILS_BAND,
+            row_hits(row_h),
+            appearance,
+        ))
+}
+
+fn inactive_list_view(
+    files: &files::FilesPane,
+    pane_id: u32,
+    count: usize,
+    version: u64,
+    appearance: theme::Appearance,
+) -> El {
+    let id = dalil_core::PaneId(pane_id);
+    let row_h = INACTIVE_LIST_ROW;
+    let mut rows = col()
+        .key(format!("pane/{pane_id}/files/list/rows"))
+        .w_full()
+        .growth(GrowthSpec::default())
+        .virtual_rows(
+            count,
+            row_h,
+            move |s: &AppState, i| {
+                s.files
+                    .get(&id)
+                    .and_then(|files| files.entries().get(i))
+                    .map(|entry| files::row_key(&entry.path))
+                    .unwrap_or_default()
+            },
+            move |s: &AppState, i| inactive_row(s, id, i, appearance, true, false),
+        )
+        .virtual_rows_version(version)
+        .virtual_rows_append_only();
+    rows = rows.virtual_overscan(1.0, 0.5);
+
+    col()
+        .key(format!("pane/{pane_id}/files/list"))
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .child(inactive_viewport(
+            files,
+            pane_id,
+            "files/list",
+            rows,
+            &LIST_BAND,
+            row_hits(row_h),
+            appearance,
+        ))
+}
+
+fn inactive_grid_view(files: &files::FilesPane, pane_id: u32, appearance: theme::Appearance) -> El {
+    let id = dalil_core::PaneId(pane_id);
+    let icon_size = files.files().grid.icon_size;
+    let cell = icon_size.cell();
+    let icon_px = icon_size.px();
+    let label_w = icon_size.label_width();
+    let p = appearance.palette();
+
+    let data = files.files().grid.section_data(
+        files.entries(),
+        files.files().rows_version,
+        crate::i18n::current(),
+    );
+    let sections: Vec<rune::GridSection> = data
+        .groups
+        .iter()
+        .map(|g| {
+            rune::GridSection::new(g.count)
+                .header_height(files::grid::SECTION_HEADER_H)
+                .sticky()
+        })
+        .collect();
+    let offsets_key = Rc::clone(&data.offsets);
+    let offsets_build = Rc::clone(&data.offsets);
+    let labels_build = Rc::clone(&data.labels);
+    let groups = Rc::clone(&data.groups);
+    let hits: BandHits = Rc::new(move |rect, width, _count| {
+        let cols = files::grid_cols(width, cell);
+        files::grid::marquee_hits(rect, cols, (cell, cell), &groups)
+    });
+
+    let mut grid = col()
+        .key(format!("pane/{pane_id}/files/grid/rows"))
+        .w_full()
+        .gap(files::grid::TILE_GAP)
+        .virtual_grid_sections(
+            sections,
+            (cell, cell),
+            move |s: &AppState, item| match item {
+                rune::GridSectionItem::Header(section) => format!("p{pane_id}-h{section}").into(),
+                rune::GridSectionItem::Tile { section, index } => {
+                    let i = offsets_key.get(section).copied().unwrap_or(0) + index;
+                    s.files
+                        .get(&id)
+                        .and_then(|files| files.entries().get(i))
+                        .map(|entry| format!("p{pane_id}:{}", entry.path.to_string_lossy()).into())
+                        .unwrap_or_default()
+                }
+            },
+            move |s: &AppState, item| match item {
+                rune::GridSectionItem::Header(section) => {
+                    let label = labels_build.get(section).cloned().unwrap_or_default();
+                    row()
+                        .key(format!("pane/{pane_id}/grid-header/{section}"))
+                        .w_full()
+                        .h(files::grid::SECTION_HEADER_H)
+                        .px(12.0)
+                        .center_y()
+                        .a11y_hidden()
+                        .child(txt(label, TYPE_SMALL_MEDIUM, p.text_muted.ink()))
+                }
+                rune::GridSectionItem::Tile { section, index } => {
+                    let i = offsets_build.get(section).copied().unwrap_or(0) + index;
+                    inactive_grid_tile(s, id, i, cell, icon_px, label_w, appearance)
+                }
+            },
+        );
+    if let Some(version) = files.files().rows_version {
+        grid = grid
+            .virtual_rows_version(version)
+            .virtual_rows_append_only();
+    }
+
+    col()
+        .key(format!("pane/{pane_id}/files/grid"))
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .child(inactive_viewport(
+            files,
+            pane_id,
+            "files/grid",
+            grid,
+            &GRID_BAND,
+            hits,
+            appearance,
+        ))
+}
+
+/// Where one view of an inactive pane keeps its rubber band and its viewport size. Both are
+/// the active view's own, so they carry over when the pane takes the keyboard.
+struct BandSlot {
+    marquee: fn(&files::FilesState) -> &files::grid::Marquee,
+    marquee_mut: fn(&mut files::FilesState) -> &mut files::grid::Marquee,
+    viewport_h: fn(&files::FilesState) -> f32,
+    note_viewport: fn(&mut files::FilesState, f32, f32),
+}
+
+const DETAILS_BAND: BandSlot = BandSlot {
+    marquee: |files| &files.details.marquee,
+    marquee_mut: |files| &mut files.details.marquee,
+    viewport_h: |files| files.details.viewport_h,
+    note_viewport: |files, w, h| {
+        files.details.update_layout(w, h);
+    },
+};
+
+const LIST_BAND: BandSlot = BandSlot {
+    marquee: |files| &files.list.marquee,
+    marquee_mut: |files| &mut files.list.marquee,
+    viewport_h: |files| files.list.viewport_h,
+    note_viewport: |files, _w, h| {
+        files.list.update_viewport(h);
+    },
+};
+
+const GRID_BAND: BandSlot = BandSlot {
+    marquee: |files| &files.grid.marquee,
+    marquee_mut: |files| &mut files.grid.marquee,
+    viewport_h: |files| files.grid.viewport.1,
+    note_viewport: |files, w, h| files.grid.viewport = (w, h),
+};
+
+/// The entries under a band, from its rectangle, the listing's width and the entry count.
+type BandHits = Rc<dyn Fn(files::grid::MarqueeRect, f32, usize) -> Vec<usize>>;
+
+fn row_hits(row_h: f32) -> BandHits {
+    Rc::new(move |mut rect, _width, count| {
+        // A level drag has no height but still crosses its row.
+        rect.h = rect.h.max(1.0);
+        files::grid::row_marquee_hits(rect, row_h, count)
+    })
+}
+
+/// Starts a rubber band from `el` in a pane without the keyboard. The pane is activated on
+/// release: doing it earlier would swap the view under the pointer. `top` is where a row
+/// sits in the listing, or None for the listing's own empty space.
+fn inactive_band(
+    el: El,
+    pane: u32,
+    slot: &'static BandSlot,
+    hits: BandHits,
+    top: Option<f32>,
+) -> El {
+    let id = dalil_core::PaneId(pane);
+    // A vertical finger drag still scrolls the listing.
+    el.touch_drag_axis(true)
+        .on_drag(move |s: &mut AppState, d, tx| {
+            let Some(files) = s.files.get_mut(&id) else {
+                return;
+            };
+            let (state, entries) = files.split_mut();
+            let band = (slot.marquee_mut)(state);
+            let rect = match d.phase {
+                rune::Phase::Down => {
+                    let mods = d.press_mods();
+                    band.begin_on_entry(
+                        d.start_x,
+                        top.unwrap_or_default() + d.start_y,
+                        mods.ctrl || mods.cmd,
+                    );
+                    None
+                }
+                rune::Phase::Move => {
+                    band.drag_by(d.dx, d.dy);
+                    band.rect()
+                }
+                rune::Phase::Up => band.finish(),
+            };
+            let additive = band.is_additive();
+            if let Some(rect) = rect {
+                let paths: Vec<PathBuf> = hits(rect, d.w, entries.len())
+                    .into_iter()
+                    .filter_map(|i| entries.get(i).map(|entry| entry.path.clone()))
+                    .collect();
+                state.selection.set_paths(paths, additive);
+            }
+            // A click on a row runs the row's own press, which activates the pane.
+            if d.phase == rune::Phase::Up && (rect.is_some() || top.is_none()) {
+                activate_in_place(s, id, tx);
+            }
+        })
+}
+
+/// The scrolling listing of a pane without the keyboard, with its rubber band.
+fn inactive_viewport(
+    files: &files::FilesPane,
+    pane: u32,
+    key: &str,
+    rows: El,
+    slot: &'static BandSlot,
+    hits: BandHits,
+    appearance: theme::Appearance,
+) -> El {
+    let p = appearance.palette();
+    let id = dalil_core::PaneId(pane);
+    let state = files.files();
+    let marquee = (slot.marquee)(state);
+    let mut content = col()
+        .key(format!("pane/{pane}/{key}/content"))
+        .w_full()
+        .min_h((slot.viewport_h)(state).max(0.0))
+        .frame_motion(rune::Anim::INSTANT)
+        .child(rows);
+    content = inactive_band(content, pane, slot, hits, None);
+    if let Some(rect) = marquee.rect() {
+        content = content.child(
+            el().key(format!("pane/{pane}/{key}/marquee"))
+                .pin(Some(rect.x), Some(rect.y), None, None)
+                .size(rect.w.max(1.0), rect.h.max(1.0))
+                .radius(2.0)
+                .fill(p.accent.ink().alpha(0.16))
+                .border(1.0, p.accent.ink())
+                .paint_order(10)
+                .a11y_hidden(),
+        );
+    }
+    let band_scroll = marquee.scroll();
+    col()
+        .key(format!("pane/{pane}/{key}/viewport"))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .on_scroll_offset(move |at: rune::ScrollPos| band_scroll.set(at.offset[1]))
+        .on_layout(move |s: &mut AppState, rect: [f32; 4]| {
+            if let Some(files) = s.files.get_mut(&id) {
+                (slot.note_viewport)(files.files_mut(), rect[2], rect[3]);
+            }
+        })
+        .child(content)
+        .scroll_bar_styled(p.scroll_bar_style())
+}
+
+/// Activates a pane from its own listing. The active view is another element, which would
+/// open at the top, so it is scrolled to where this one was.
+fn activate_in_place(s: &mut AppState, pane: dalil_core::PaneId, tx: &mut Tx) {
+    use dalil_core::ViewMode;
+    tx.animated();
+    let place = s.files.get(&pane).and_then(|pane| {
+        let files = pane.files();
+        // Rows follow the density setting only in the active view.
+        let (key, slot, scale) = match pane.mode() {
+            ViewMode::Details => (
+                "files/details/viewport",
+                &DETAILS_BAND,
+                files.density.details_row() / INACTIVE_DETAILS_ROW,
+            ),
+            ViewMode::List | ViewMode::Columns => (
+                "files/list/viewport",
+                &LIST_BAND,
+                files.density.list_row() / INACTIVE_LIST_ROW,
+            ),
+            ViewMode::Grid => ("files/grid/viewport", &GRID_BAND, 1.0),
+            ViewMode::Photos => return None,
+        };
+        Some((key, (slot.marquee)(files).scroll().get() * scale))
+    });
+    let was_active = s.active_pane_id() == Some(pane);
+    activate_pane(s, pane.0);
+    if let Some((key, y)) = place
+        && !was_active
+    {
+        tx.scroll_to_y(key, y);
+    }
+}
+
+/// Row heights of a pane without the keyboard.
+const INACTIVE_DETAILS_ROW: f32 = 34.0;
+const INACTIVE_LIST_ROW: f32 = 26.0;
+
+/// A click on a row of a pane without the keyboard: activates the pane and selects.
+fn press_inactive_entry(
+    s: &mut AppState,
+    pane: dalil_core::PaneId,
+    path: &std::path::Path,
+    tx: &mut Tx,
+) {
+    activate_in_place(s, pane, tx);
+    if tx.mods() == rune::Mods::NONE {
+        s.inactive_click = Some((pane, path.to_path_buf(), std::time::Instant::now()));
+    }
+    if let Some(files) = s.files.get_mut(&pane) {
+        let mods = tx.mods();
+        let (state, entries) = files.split_mut();
+        if entries.iter().any(|entry| entry.path == path) {
+            state.selection.click(path, mods, entries);
+        }
+    }
+}
+
+fn inactive_entry_icon(
+    s: &AppState,
+    files: &files::FilesPane,
+    entry: &dalil_core::FileEntry,
+    size: f32,
+) -> El {
+    if entry.kind.is_dir() {
+        return files::entry_icon(s, entry, size);
+    }
+    if files::has_plain_thumbnail(entry, size)
+        && let Some(files::Thumbnail(pixels)) = files.thumbnail(entry)
+    {
+        return el()
+            .size(size, size)
+            .radius(3.0)
+            .clip_soft(3.0)
+            .pixels_fit(&pixels, rune::SurfaceFit::Fit);
+    }
+    files::entry_icon(files, entry, size)
+}
+
+/// Lets a row of a pane that does not have the keyboard be dragged straight
+/// away, carrying that pane's own selection.
+/// Makes a row of `pane` draggable, whichever pane has the keyboard.
+pub(crate) fn pane_drag_source(el: El, pane: dalil_core::PaneId, path: &std::path::Path) -> El {
+    let payload_path = path.to_path_buf();
+    let preview_path = path.to_path_buf();
+    let out_path = path.to_path_buf();
+    let payload = move |s: &AppState, path: &std::path::Path| {
+        files::FilesHost::file_drag_payload(s.files.get(&pane)?, path)
+    };
+    el.on_drag_payload(move |s: &AppState| payload(s, &payload_path).map(rune::DragPayload::new))
+        .drag_preview(move |s: &AppState| match s.files.get(&pane) {
+            Some(files) => files::drag_preview_pill(files, &preview_path),
+            None => rune::el(),
+        })
+        .on_payload_drag_start(|s: &mut AppState, payload, tx| {
+            if let Some(drag) = payload.downcast_ref::<crate::files_drag::FileDrag>() {
+                crate::files_drag::start_drag(s, drag, tx);
+            }
+        })
+        .on_payload_drag_end(|s: &mut AppState, _outcome, tx| {
+            crate::files_drag::end_drag(s);
+            tx.animated();
+        })
+        .drag_out(move |s: &AppState| {
+            let drag = payload(s, &out_path)?;
+            let mut item = rune::DragItem::new();
+            for source in drag.sources {
+                item = item.file(source);
+            }
+            Some(item.within_app())
+        })
+}
+
+fn inactive_grid_tile(
+    s: &AppState,
+    pane: dalil_core::PaneId,
+    index: usize,
+    cell: f32,
+    icon_px: f32,
+    label_w: f32,
+    appearance: theme::Appearance,
+) -> El {
+    let p = appearance.palette();
+    let Some(files) = s.files.get(&pane) else {
+        return el().size(cell, cell);
+    };
+    let Some(entry) = files.entries().get(index) else {
+        return el().size(cell, cell);
+    };
+    let selection = &files.files().selection;
+    let selected = selection.is_selected(&entry.path);
+    let focused = selection.cursor() == Some(entry.path.as_path());
+    let cut = selection.is_cut(&entry.path);
+    let name = entry.display_name().into_owned();
+    let press_path = entry.path.clone();
+    let menu_path = entry.path.clone();
+
+    let mut tile = col()
+        .key(format!("pane/{}/files/grid/tile/{index}", pane.0))
+        .size(cell, cell)
+        .padding(5.0)
+        .gap(2.0)
+        .items_center()
+        .radius(8.0)
+        .focusable(true)
+        .role("button")
+        .label(name.clone())
+        .hover_fill(p.surface_hover.ink())
+        .press_fill(p.surface_active.ink())
+        .focus_fill(p.surface_active.ink())
+        .focus_ring(2.0, 1.0, p.focus_ring.ink())
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
+            press_inactive_entry(s, pane, &press_path, tx);
+        })
+        .on_secondary_press(move |s: &mut AppState, press, tx| {
+            activate_in_place(s, pane, tx);
+            if let Some(files) = s.files.get_mut(&pane)
+                && let (state, entries) = files.split_mut()
+                && entries.iter().any(|entry| entry.path == menu_path)
+                && !state.selection.is_selected(&menu_path)
+            {
+                state.selection.select_only(&menu_path);
+            }
+            open_context_menu(s, Some((press.x, press.y)), tx);
+        });
+    let is_drop_target =
+        entry.kind.is_dir() && s.drag.target.as_deref() == Some(entry.path.as_path());
+    if selected {
+        let fill = if focused {
+            p.selection
+        } else {
+            p.selection_inactive
+        };
+        tile = tile.fill(fill.ink());
+    }
+    tile = pane_drag_source(tile, pane, &entry.path);
+    if is_drop_target {
+        tile = tile.fill(p.accent_muted.ink()).border(1.0, p.accent.ink());
+    }
+    if entry.kind.is_dir() {
+        let accept_dir = entry.path.clone();
+        let hover_dir = entry.path.clone();
+        let drop_dir = entry.path.clone();
+        let anchor_key = format!("grid/anchor/{}", entry.path.display());
+        let layout_anchor = anchor_key.clone();
+        tile = tile
+            .on_layout(move |s: &mut AppState, rect: [f32; 4]| {
+                s.drag.anchor_rects.insert(layout_anchor.clone(), rect);
+            })
+            .accepts_payload(move |_s: &AppState, payload: &rune::DragPayload| {
+                crate::files_drag::accepts_payload(payload, &accept_dir)
+            })
+            .on_payload_hover(
+                move |s: &mut AppState, hover: &rune::PayloadHover, tx: &mut Tx| {
+                    crate::files_drag::hover(
+                        s,
+                        &hover_dir,
+                        &anchor_key,
+                        None,
+                        true,
+                        hover.over(),
+                        tx,
+                    );
+                },
+            )
+            .on_payload_drop(
+                move |s: &mut AppState,
+                      payload: &rune::DragPayload,
+                      _: rune::PointerEvent,
+                      tx: &mut Tx| {
+                    let Some(drag) = payload.downcast_ref::<crate::files_drag::FileDrag>() else {
+                        return;
+                    };
+                    let mods = tx.mods();
+                    crate::files_drag::drop_on_target(s, drag, &drop_dir, mods.ctrl || mods.cmd);
+                },
+            );
+    }
+    if cut {
+        tile = tile.opacity(theme::OPACITY_MUTED);
+    }
+    tile.child(inactive_entry_icon(s, files, entry, icon_px).a11y_hidden())
+        .child(
+            txt(name, TYPE_SMALL, p.text_primary.ink())
+                .w(label_w)
+                .align(rune::Align::Center)
+                .max_lines(2)
+                .wrap_anywhere(),
+        )
+}
+
+pub(super) fn inactive_header(appearance: theme::Appearance, narrow: bool) -> El {
+    let p = appearance.palette();
+    let mut header = row()
+        .key("inactive/files/header")
+        .h(30.0)
+        .px(10.0)
+        .gap(8.0)
+        .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.border_subtle.ink())
+        .child(
+            txt(
+                t("view.column.name"),
+                TYPE_SMALL_MEDIUM,
+                p.text_secondary.ink(),
+            )
+            .grow(1.0),
+        )
+        .child(row().w(96.0).justify_end().child(txt(
+            t("view.column.size"),
+            TYPE_SMALL_MEDIUM,
+            p.text_secondary.ink(),
+        )));
+    if !narrow {
+        header = header.child(row().w(160.0).child(txt(
+            t("view.column.modified"),
+            TYPE_SMALL_MEDIUM,
+            p.text_secondary.ink(),
+        )));
+    }
+    header
+}
+
+/// One row of an inactive pane, read from that pane's FilesPane. A press selects
+/// there and activates the pane; a double press opens the entry.
+pub(super) fn inactive_row(
+    s: &AppState,
+    pane: dalil_core::PaneId,
+    index: usize,
+    appearance: theme::Appearance,
+    narrow: bool,
+    details: bool,
+) -> El {
+    let p = appearance.palette();
+    let row_h = if details {
+        INACTIVE_DETAILS_ROW
+    } else {
+        INACTIVE_LIST_ROW
+    };
+    let Some(files) = s.files.get(&pane) else {
+        return row().h(row_h);
+    };
+    let Some(entry) = files.entries().get(index) else {
+        return row().h(row_h);
+    };
+    let selection = &files.files().selection;
+    let selected = selection.is_selected(&entry.path);
+    let focused = selection.cursor() == Some(entry.path.as_path());
+    let cut = selection.is_cut(&entry.path);
+    let name = entry.display_name().into_owned();
+    let size = entry.size.map(i18n::size).unwrap_or_else(|| "-".into());
+    let modified = entry
+        .modified
+        .map(|m| files::format_modified(Some(m)))
+        .unwrap_or_default();
+    let press_path = entry.path.clone();
+    let menu_path = entry.path.clone();
+
+    let mut line = row()
+        .key(format!("pane/{}/files/row/{index}", pane.0))
+        .h(row_h)
+        .px(10.0)
+        .gap(8.0)
+        .center_y()
+        .focusable(true)
+        .role("button")
+        .label(name.clone())
+        .hover_fill(p.surface_hover.ink())
+        .press_fill(p.surface_active.ink())
+        .focus_fill(p.surface_active.ink())
+        .focus_ring(2.0, 1.0, p.focus_ring.ink())
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
+            press_inactive_entry(s, pane, &press_path, tx);
+        })
+        .on_secondary_press(move |s: &mut AppState, press, tx| {
+            activate_in_place(s, pane, tx);
+            if let Some(files) = s.files.get_mut(&pane)
+                && let (state, entries) = files.split_mut()
+                && entries.iter().any(|entry| entry.path == menu_path)
+                && !state.selection.is_selected(&menu_path)
+            {
+                state.selection.select_only(&menu_path);
+            }
+            open_context_menu(s, Some((press.x, press.y)), tx);
+        });
+    let is_drop_target =
+        entry.kind.is_dir() && s.drag.target.as_deref() == Some(entry.path.as_path());
+    if selected {
+        let fill = if focused {
+            p.selection
+        } else {
+            p.selection_inactive
+        };
+        line = line.fill(fill.ink());
+    }
+    // As in the active pane: a selected row carries the selection, the icon and name carry
+    // their entry, and the rest of an unselected row starts a rubber band.
+    let slot = if details { &DETAILS_BAND } else { &LIST_BAND };
+    line = if selected && !(slot.marquee)(files.files()).is_active() {
+        pane_drag_source(line, pane, &entry.path)
+    } else {
+        let top = index as f32 * row_h;
+        inactive_band(line, pane.0, slot, row_hits(row_h), Some(top))
+    };
+    if is_drop_target {
+        line = line.fill(p.accent_muted.ink()).border(1.0, p.accent.ink());
+    }
+    if entry.kind.is_dir() {
+        let accept_dir = entry.path.clone();
+        let hover_dir = entry.path.clone();
+        let drop_dir = entry.path.clone();
+        let anchor_key = format!("details/anchor/{}", entry.path.display());
+        let layout_anchor = anchor_key.clone();
+        line = line
+            .on_layout(move |s: &mut AppState, rect: [f32; 4]| {
+                s.drag.anchor_rects.insert(layout_anchor.clone(), rect);
+            })
+            .accepts_payload(move |_s: &AppState, payload: &rune::DragPayload| {
+                crate::files_drag::accepts_payload(payload, &accept_dir)
+            })
+            .on_payload_hover(
+                move |s: &mut AppState, hover: &rune::PayloadHover, tx: &mut Tx| {
+                    crate::files_drag::hover(
+                        s,
+                        &hover_dir,
+                        &anchor_key,
+                        None,
+                        true,
+                        hover.over(),
+                        tx,
+                    );
+                },
+            )
+            .on_payload_drop(
+                move |s: &mut AppState,
+                      payload: &rune::DragPayload,
+                      _: rune::PointerEvent,
+                      tx: &mut Tx| {
+                    let Some(drag) = payload.downcast_ref::<crate::files_drag::FileDrag>() else {
+                        return;
+                    };
+                    let mods = tx.mods();
+                    crate::files_drag::drop_on_target(s, drag, &drop_dir, mods.ctrl || mods.cmd);
+                },
+            );
+    }
+    if cut {
+        line = line.opacity(theme::OPACITY_MUTED);
+    }
+    let handle_path = entry.path.clone();
+    let handle = row()
+        .key(format!("pane/{}/files/handle/{index}", pane.0))
+        .h_full()
+        .shrink()
+        .gap(8.0)
+        .center_y()
+        .on_press(move |s: &mut AppState, tx: &mut Tx| {
+            press_inactive_entry(s, pane, &handle_path, tx);
+        })
+        .child(inactive_entry_icon(s, files, entry, 16.0).a11y_hidden())
+        .child(txt(name, TYPE_BODY, p.text_primary.ink()).truncate());
+    line = line
+        .child(pane_drag_source(handle, pane, &entry.path))
+        .child(el().grow(1.0));
+    if entry.kind.is_dir() && files.mode() == dalil_core::ViewMode::Columns {
+        line = line.child(files::columns::chevron(&p));
+    }
+    if details {
+        line = line.child(row().w(96.0).justify_end().child(mono(
+            size,
+            TYPE_MONO,
+            p.text_muted.ink(),
+        )));
+        if !narrow {
+            line = line.child(
+                row()
+                    .w(160.0)
+                    .child(mono(modified, TYPE_MONO, p.text_muted.ink()).truncate()),
+            );
+        }
+    }
+    line
+}
+
+pub(super) fn empty_state(appearance: theme::Appearance) -> El {
+    files::empty::empty_folder(&appearance.palette())
+}
+
+/// Streaming skeletons, shared with the mounted file views.
+pub(super) fn loading_state(appearance: theme::Appearance) -> El {
+    files::empty::loading_skeletons(&appearance.palette(), 8)
+}
+
+pub(super) fn error_state(pane: &PaneView, appearance: theme::Appearance) -> El {
+    let p = appearance.palette();
+    let error = pane
+        .content
+        .error
+        .clone()
+        .unwrap_or_else(|| t("ops.error.unknown"));
+    col()
+        .key("files/error")
+        .w_full()
+        .h_full()
+        .center()
+        .gap(8.0)
+        .padding(24.0)
+        .child(super::glyph(&icons::WARNING, 32.0, p.danger.ink()))
+        .child(
+            txt(
+                t_args("view.error.read", &[("error", error)]),
+                TYPE_BODY,
+                p.text_secondary.ink(),
+            )
+            .max_w(480.0)
+            .wrap(),
+        )
+        .child(
+            row()
+                .gap(8.0)
+                .child(text_button(t("common.retry"), appearance, true, |s, _| {
+                    s.reload();
+                }))
+                .child(text_button(
+                    t("view.open_parent"),
+                    appearance,
+                    false,
+                    |s, _| {
+                        s.up();
+                    },
+                )),
+        )
+}
+
+pub(super) fn text_button(
+    label: String,
+    appearance: theme::Appearance,
+    accent: bool,
+    on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
+) -> El {
+    let p = appearance.palette();
+    let (bg, fg) = if accent {
+        (p.accent, p.text_on_accent)
+    } else {
+        (p.surface_active, p.text_primary)
+    };
+    row()
+        .h(28.0)
+        .px(12.0)
+        .center_y()
+        .radius(theme::RADIUS_SM)
+        .focusable(true)
+        .role("button")
+        .cursor(rune::Cursor::Pointer)
+        .label(label.clone())
+        .fill(bg.ink())
+        .focus_ring(2.0, 1.0, p.focus_ring.ink())
+        .hover_fill(
+            if accent {
+                p.accent_hover
+            } else {
+                p.surface_hover
+            }
+            .ink(),
+        )
+        .press_fill(
+            if accent {
+                p.accent_active
+            } else {
+                p.surface_active
+            }
+            .ink(),
+        )
+        .on_press(on_press)
+        .child(txt(label, TYPE_BODY_MEDIUM, fg.ink()))
+}
+
+pub(super) fn inspector(s: &AppState, m: &ShellView, appearance: theme::Appearance) -> El {
+    let p = appearance.palette();
+    let width = m
+        .inspector_width
+        .clamp(metrics::INSPECTOR_MIN, metrics::INSPECTOR_MAX);
+    let panel = col()
+        .key("inspector")
+        .w(width)
+        .h_full()
+        .min_h(0.0)
+        .padding(12.0)
+        .gap(12.0)
+        .fill(theme::window_fill(p.surface).ink())
+        .border_sides([0.0, 0.0, 0.0, 1.0], p.border_subtle.ink())
+        .child(
+            row()
+                .h(36.0)
+                .center_y()
+                .gap(8.0)
+                .child(txt(t("preview.title"), TYPE_SMALL_MEDIUM, p.text_primary.ink()).grow(1.0))
+                .child(
+                    row()
+                        .size(24.0, 24.0)
+                        .center()
+                        .radius(theme::RADIUS_SM)
+                        .focusable(true)
+                        .role("button")
+                        .label(t("preview.close"))
+                        .hover_fill(p.surface_hover.ink())
+                        .press_fill(p.surface_active.ink())
+                        .focus_ring(2.0, 1.0, p.focus_ring.ink())
+                        .on_press(|s: &mut AppState, _: &mut Tx| s.shell.inspector_open = false)
+                        .child(super::glyph(&icons::CLOSE, 12.0, p.text_muted.ink())),
+                ),
+        );
+    let Some(entry) = s.selected_entry() else {
+        let n = s.files_pane().map_or(0, |files| files.summary().count);
+        let label = if n > 1 {
+            i18n::plural("preview.multiple", n)
+        } else {
+            t("preview.select")
+        };
+        return panel.child(txt(label, TYPE_BODY, p.text_muted.ink()));
+    };
+    let mut panel = panel
+        .child(
+            txt(
+                entry.display_name().into_owned(),
+                TYPE_BODY_MEDIUM,
+                p.text_primary.ink(),
+            )
+            .truncate(),
+        )
+        .child(meta_row(
+            t("dialog.properties.type"),
+            files::type_label(entry),
+            appearance,
+        ))
+        .child(meta_row(
+            t("dialog.properties.size"),
+            files::format_size(entry.size),
+            appearance,
+        ))
+        .child(meta_row(
+            t("dialog.properties.modified"),
+            files::format_modified(entry.modified),
+            appearance,
+        ));
+    if let Some(files::Thumbnail(pixels)) = s.thumbnail(entry) {
+        panel = panel.child(
+            el().key("inspector-thumb")
+                .w_full()
+                .h(180.0)
+                .pixels_fit(&pixels, rune::SurfaceFit::Fit),
+        );
+    } else if let Some(text) = s.preview.text_for(entry) {
+        panel = panel.child(
+            mono(text, TYPE_MONO, p.text_secondary.ink())
+                .key("inspector-text")
+                .w_full()
+                .min_h(0.0)
+                .grow(1.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .scroll_bar_styled(p.scroll_bar_style()),
+        );
+    }
+    panel.child(
+        text_button(t("preview.open"), appearance, true, |s, tx| {
+            if let Some(path) = s.selected_entry().map(|e| e.path.clone()) {
+                FilesHost::open_path(s, &path, tx);
+            }
+        })
+        .key("inspector/open"),
+    )
+}
+
+pub(super) fn meta_row(label: String, value: String, appearance: theme::Appearance) -> El {
+    let p = appearance.palette();
+    row()
+        .h(24.0)
+        .gap(8.0)
+        .center_y()
+        .child(txt(label, TYPE_SMALL, p.text_muted.ink()).w(120.0))
+        .child(mono(value, TYPE_MONO, p.text_primary.ink()).truncate())
+}
+
+pub(super) fn sidebar_peek(s: &AppState, m: &ShellView, appearance: theme::Appearance) -> El {
+    let p = appearance.palette();
+    let mut sb = m.sidebar.clone();
+    sb.width = metrics::SIDEBAR_PEEK;
+    el().key("sidebar-peek")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .child(
+            el().key("sidebar-peek/scrim")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(p.scrim.ink().alpha(theme::SCRIM_SOFT))
+                .on_press(|s: &mut AppState, _: &mut Tx| {
+                    s.toggle_sidebar();
+                }),
+        )
+        .child(
+            row()
+                .key("sidebar-peek/panel")
+                .pin(Some(0.0), Some(0.0), None, Some(0.0))
+                .fill(p.surface.ink())
+                .border_sides([0.0, 1.0, 0.0, 0.0], p.border_subtle.ink())
+                .child(sidebar::sidebar(s, &sb, appearance)),
+        )
+}
+
+pub(super) fn inspector_sheet(s: &AppState, m: &ShellView, appearance: theme::Appearance) -> El {
+    let p = appearance.palette();
+    el().key("inspector-sheet")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .child(
+            el().key("inspector-sheet/scrim")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(p.scrim.ink().alpha(theme::SCRIM_SOFT)),
+        )
+        .child(
+            row()
+                .key("inspector-sheet/panel")
+                .pin(None, Some(0.0), Some(0.0), Some(0.0))
+                .fill(p.surface.ink())
+                .child(inspector(s, m, appearance)),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::AppState;
+    use crate::views::shell::ShellView;
+    use rune::{El, Env, Runtime};
+
+    fn test_view(state: &AppState, _cx: &mut rune::Cx<AppState>) -> El {
+        view(state, &state.shell)
+    }
+
+    #[test]
+    fn inspector_opening_keeps_the_toolbar_inside_the_pane() {
+        // A big stack like the shell tests: laying out the full shell can
+        // overflow a default test-thread stack.
+        std::thread::Builder::new()
+            .name("rune-headless".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                // 1000pt window: sidebar and inspector leave the pane about
+                // 432pt wide, narrower than the toolbar fixed-width search
+                // field plus the view switcher and overflow button.
+                let mut rt = Runtime::new(
+                    AppState {
+                        shell: ShellView::sample(),
+                        ..AppState::default()
+                    },
+                    test_view,
+                    (1000.0, 760.0),
+                    Env::new(true, 1.0),
+                );
+                // The first layout measures the pane; the toolbar then folds to fit.
+                for i in 0..6 {
+                    let _ = rt.frame(0.2 * f64::from(i));
+                }
+                assert!(
+                    rt.presented("toolbar/views").is_none(),
+                    "folded into the menu"
+                );
+                let bar = rt.presented("shell/chrome-top").expect("chrome top").0;
+                let bar_right = bar[0] + bar[2];
+                for key in ["breadcrumbs-row", "toolbar/overflow"] {
+                    let rect = rt.presented(key).expect(key).0;
+                    assert!(
+                        rect[0] + rect[2] <= bar_right + 0.5,
+                        "{key} right edge {} past bar right edge {bar_right}",
+                        rect[0] + rect[2]
+                    );
+                }
+                let search = rt
+                    .presented("toolbar/search/container")
+                    .expect("search field")
+                    .0;
+                assert!(
+                    search[2] <= 420.5,
+                    "search field must stay within preferred width: {}",
+                    search[2]
+                );
+            })
+            .expect("spawn test thread")
+            .join()
+            .expect("test thread panicked");
+    }
+
+    fn app_view(state: &AppState, _cx: &mut rune::Cx<AppState>) -> El {
+        view(state, &state.shell)
+    }
+
+    #[test]
+    fn mouse_back_and_forward_buttons_navigate_the_pane() {
+        std::thread::Builder::new()
+            .name("rune-headless".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                use rune::PointerButton;
+                let start = std::env::temp_dir().join("dalil-mouse-nav-start");
+                let a = std::env::temp_dir().join("dalil-mouse-nav-a");
+                let b = std::env::temp_dir().join("dalil-mouse-nav-b");
+                let mut workspace = dalil_core::session::Workspace::new();
+                workspace.open_tab(&start, dalil_core::ViewMode::Details);
+                let pane = workspace.active_pane().map(|pane| pane.id).unwrap();
+                let mut state = AppState {
+                    workspace,
+                    ..AppState::default()
+                };
+                state.open_path(pane, a.clone(), true);
+                state.open_path(pane, b.clone(), true);
+                let mut rt = Runtime::new(state, app_view, (1180.0, 760.0), Env::new(true, 1.0));
+                let _ = rt.frame(0.0);
+                let normalize = dalil_core::nav::normalize_path;
+                assert_eq!(rt.state.pane(pane).unwrap().nav.current, normalize(&b));
+
+                // Back button over the pane navigates its history back.
+                let (x, y) = rt.find(&format!("pane/{}", pane.0)).unwrap();
+                rt.button_down(x, y, PointerButton::Back);
+                rt.button_up(x, y, PointerButton::Back);
+                let _ = rt.frame(0.0);
+                assert_eq!(
+                    rt.state.pane(pane).unwrap().nav.current,
+                    normalize(&a),
+                    "mouse Back over the pane"
+                );
+
+                // Forward button returns to b.
+                rt.button_down(x, y, PointerButton::Forward);
+                rt.button_up(x, y, PointerButton::Forward);
+                let _ = rt.frame(0.0);
+                assert_eq!(
+                    rt.state.pane(pane).unwrap().nav.current,
+                    normalize(&b),
+                    "mouse Forward over the pane"
+                );
+
+                // Outside any pane (tab strip) the buttons still navigate
+                // the active pane.
+                let (tx, ty) = rt.find("tab-strip").unwrap();
+                rt.button_down(tx, ty, PointerButton::Back);
+                rt.button_up(tx, ty, PointerButton::Back);
+                let _ = rt.frame(0.0);
+                assert_eq!(
+                    rt.state.pane(pane).unwrap().nav.current,
+                    normalize(&a),
+                    "mouse Back over the tab strip"
+                );
+            })
+            .expect("spawn test thread")
+            .join()
+            .expect("test thread panicked");
+    }
+}

@@ -1,0 +1,50 @@
+//! Dalil core: UI-free services and the contracts shared with the Rune shell.
+//!
+//! This crate never depends on Rune, a GPU or a window. It owns the data model (model),
+//! identity and cancellation (ids), the command/event contract (events) and the worker
+//! runtime handle (core), plus the UI-free services behind them: filesystem access
+//! (fs, fsops, watch), search (search), thumbnails (thumb), MIME classification (mime),
+//! configuration and state (config), desktop/mount/terminal integration (desktop,
+//! mounts, terminal) and the OS boundary (platform).
+
+#![forbid(unsafe_code)]
+
+pub mod bookmarks;
+pub mod clean;
+pub mod config;
+pub mod core;
+pub mod desktop;
+pub mod easy;
+pub mod events;
+pub mod folder_sizes;
+pub mod hard;
+#[cfg(target_os = "linux")]
+pub mod hard_service;
+pub mod fs;
+pub mod fsops;
+pub mod ids;
+pub mod kdeconnect;
+pub mod medium;
+pub mod mime;
+pub mod model;
+pub mod mounts;
+pub mod nav;
+pub mod platform;
+pub mod properties;
+pub mod search;
+pub mod session;
+pub mod tags;
+pub mod terminal;
+pub mod thumb;
+pub mod undo;
+pub mod watch;
+
+pub use core::{Config, CoreError, CoreHandle, Wake};
+pub use events::*;
+pub use ids::{
+    CancelToken, CleanScanId, Generation, GenerationSource, OpId, PaneId, SearchId, TabId,
+};
+pub use model::*;
+pub use undo::{
+    UndoDirection, UndoHistory, UndoOutcome, UndoProblem, UndoRefusal, UndoStepId, UndoStepView,
+};

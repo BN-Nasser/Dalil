@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the Cajonera Debian package (.deb) on Linux.
+# Builds the Dalil Debian package (.deb) on Linux.
 #
 # The version always comes from Cargo.toml; the binary is the release build of
 # this repository unless --binary points to an already built ELF executable.
@@ -7,8 +7,8 @@
 # with dpkg-deb when available, or with tar + a small ar writer otherwise.
 #
 # Usage:
-#   packaging/linux/build-deb.sh                  # cargo build --release --locked -p cajonera
-#   packaging/linux/build-deb.sh --skip-build     # reuse target/release/cajonera
+#   packaging/linux/build-deb.sh                  # cargo build --release --locked -p dalil
+#   packaging/linux/build-deb.sh --skip-build     # reuse target/release/dalil
 #   packaging/linux/build-deb.sh --binary path    # package an existing ELF
 #   packaging/linux/build-deb.sh --output dir
 #   packaging/linux/build-deb.sh --arch arm64
@@ -28,7 +28,7 @@ OUTPUT_DIR=$LINUX_DIR/out
 BINARY=
 SKIP_BUILD=0
 ARCH=
-MAINTAINER=${DEB_MAINTAINER:-Javier Cordero <javicordero@users.noreply.github.com>}
+MAINTAINER=${DEB_MAINTAINER:-Dalil maintainers <dalil@localhost>}
 KEEP_STAGE=0
 
 while [ $# -gt 0 ]; do
@@ -88,8 +88,8 @@ TARGET_DIR=${CARGO_TARGET_DIR:-$REPO_ROOT/target}
 if [ -z "$BINARY" ]; then
     BINARY=$TARGET_DIR/release/$APP_NAME
     if [ "$SKIP_BUILD" -eq 0 ]; then
-        note "Building $APP_NAME $VERSION: cargo build --release --locked -p cajonera"
-        (cd "$REPO_ROOT" && cargo build --release --locked -p cajonera)
+        note "Building $APP_NAME $VERSION: cargo build --release --locked -p dalil"
+        (cd "$REPO_ROOT" && cargo build --release --locked -p dalil)
     elif [ ! -f "$BINARY" ]; then
         die "--skip-build: $BINARY does not exist"
     fi
@@ -103,7 +103,7 @@ if [ "$KEEP_STAGE" -eq 1 ]; then
     rm -rf "$STAGE"
     mkdir -p "$STAGE"
 else
-    STAGE=$(mktemp -d "${TMPDIR:-/tmp}/cajonera-deb.XXXXXX")
+    STAGE=$(mktemp -d "${TMPDIR:-/tmp}/dalil-deb.XXXXXX")
     trap 'rm -rf "$STAGE"' EXIT INT TERM HUP
 fi
 
@@ -131,7 +131,7 @@ mkdir -p "$STAGE/DEBIAN"
     printf 'Priority: optional\n'
     if [ -n "$HOME_URL" ]; then printf 'Homepage: %s\n' "$HOME_URL"; fi
     printf 'Description: native file manager built with Rust and Rune\n'
-    printf ' Cajonera is a native desktop file manager: it lists folders in\n'
+    printf ' Dalil is a native desktop file manager: it lists folders in\n'
     printf ' streaming, previews and edits files, searches on demand, and\n'
     printf ' integrates with the Linux desktop (MIME types, Trash, volumes and\n'
     printf ' terminal).\n'
@@ -165,7 +165,7 @@ write_ar() {
 build_deb_without_dpkg() {
     stage=$1
     deb=$2
-    tmp=$(mktemp -d "${TMPDIR:-/tmp}/cajonera-ar.XXXXXX")
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/dalil-ar.XXXXXX")
     make_tar "$stage/DEBIAN" "$tmp/control.tar.gz" .
     make_tar "$stage" "$tmp/data.tar.gz" ./usr
     printf '2.0\n' > "$tmp/debian-binary"

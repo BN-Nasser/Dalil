@@ -1,0 +1,24 @@
+[Desktop Entry]
+Type=Application
+Name=Dalil
+Name[es]=Dalil
+GenericName=File Manager
+GenericName[es]=Gestor de archivos
+Comment=A fast, lightweight and modern native file manager built with Rust and Rune.
+Comment[es]=Un gestor de archivos nativo, moderno, rápido y ligero, creado con Rust y Rune.
+Exec=dalil %f
+Icon=dalil
+Terminal=false
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;
+Keywords=files;filemanager;folders;explorer;manager;dalil;terminal;
+Keywords[es]=archivos;carpetas;explorador;gestor;
+StartupNotify=true
+Actions=new-window;
+# StartupWMClass is intentionally omitted: the v1 target is Wayland, where the
+# app_id (matching the dalil.desktop basename) is used instead. Add it only
+# after verifying the X11/XWayland WM_CLASS on a real Plasma session.
+
+[Desktop Action new-window]
+Name=New Window
+Exec=dalil

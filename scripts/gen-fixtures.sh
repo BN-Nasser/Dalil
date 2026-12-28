@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gen-fixtures.sh - reproducible Cajonera fixture trees for Linux / WSL2.
+# gen-fixtures.sh - reproducible Dalil fixture trees for Linux / WSL2.
 #
 # Creates the standard fixture sets under an explicitly passed target directory:
 #   empty/  small-N/  medium-N/  large-N/  deep/  mixed/  photos/
@@ -24,7 +24,7 @@ usage() {
     cat <<EOF
 Usage: $PROG --target DIR [options]
 
-Generates reproducible fixture trees for Cajonera inside DIR.
+Generates reproducible fixture trees for Dalil inside DIR.
 
 Options:
   --target DIR          required, absolute path; created if missing
@@ -39,7 +39,7 @@ Options:
   --recreate            delete and regenerate every requested set
   -h, --help            show this help
 
-The generated counts are recorded in DIR/.cajonera-fixtures/manifest;
+The generated counts are recorded in DIR/.dalil-fixtures/manifest;
 re-running with the same parameters skips the work.
 EOF
 }
@@ -131,7 +131,7 @@ mkdir -p -- "$TARGET" || die "cannot create target: $TARGET"
 # manifest (idempotency)
 # ---------------------------------------------------------------------------
 
-MANIFEST_DIR=$TARGET/.cajonera-fixtures
+MANIFEST_DIR=$TARGET/.dalil-fixtures
 MANIFEST=$MANIFEST_DIR/manifest
 mkdir -p -- "$MANIFEST_DIR"
 

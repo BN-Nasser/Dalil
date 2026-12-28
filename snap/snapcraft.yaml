@@ -1,0 +1,91 @@
+# Dalil Snap packaging — classic confinement.
+#
+# A file manager needs full access to the user's files, mounts, GVfs
+# locations and other applications' desktop entries, so strict confinement
+# would break its core job. Classic confinement requires Snap Store review
+# approval before the snap can be published under it.
+#
+# Status (2026-12-28): maintainer decided to publish. The publish workflow
+# builds the snap in CI and uploads it when SNAPCRAFT_STORE_CREDENTIALS is
+# configured; classic confinement still needs Snap Store review approval.
+# Store screenshots (upload in this order):
+#   docs/screenshots/views/view-icons.png
+#   docs/screenshots/views/gallery-drag-cascade.png
+#   docs/screenshots/views/gallery-drawer.png
+#   docs/screenshots/views/panes-4.png
+#   docs/screenshots/views/view-photos.png
+#   docs/screenshots/views/theme-yaru-dark.png
+#   docs/screenshots/views/folder-icons-settings.png
+#   docs/screenshots/views/gallery-clean.png
+#
+# Based on Cajonera by Javi Cordero (MIT) — see LICENSE and README.md.
+
+name: dalil
+base: core24
+version: '0.6.5'
+summary: Premium native file manager — 32 themes, panes, drawer, cascading drag
+description: |
+  Dalil is a premium native file manager built with Rust: up to four
+  panes, tabs, a drawer for gathering files, cascading drag, folder
+  peek, Photos timeline, starred items, folder colors, 32 themes
+  (including Ubuntu Yaru), a 12-style folder icon library with an
+  optional crescent badge, glass transparency, Arabic RTL by default,
+  Space quick preview, archive extract/compress, bulk rename, custom
+  actions, Git badges, Connect to Server and Google Drive through each
+  user's own GNOME Online Accounts/GVfs, Tracker indexed search with
+  fallback, and a LAN share.
+
+  No cost, no hosted backend, no shared accounts: cloud access always
+  uses the user's own account.
+
+  Dalil is based on Cajonera by Javi Cordero
+  (https://github.com/javicordero/cajonera), MIT License.
+grade: stable
+confinement: classic
+license: MIT
+icon: assets/icons/png/dalil-256.png
+
+platforms:
+  amd64:
+
+apps:
+  dalil:
+    command: usr/bin/dalil
+    desktop: usr/share/applications/dalil.desktop
+    environment:
+      # Rune dlopens the Wayland/X11/Vulkan client libraries; classic
+      # confinement sees the host libraries, so no bundling is needed.
+      XKB_CONFIG_ROOT: /usr/share/X11/xkb
+
+parts:
+  dalil:
+    plugin: rust
+    source: .
+    # The pinned toolchain lives in rust-toolchain.toml; the rust plugin
+    # uses rustup, which honours it.
+    rust-channel: stable
+    build-packages:
+      - libxkbcommon-dev
+      - libwayland-dev
+      - libvulkan-dev
+      - libfontconfig1-dev
+      - pkg-config
+    stage-packages:
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libwayland-client0
+      - libvulkan1
+      - libfontconfig1
+    override-build: |
+      cargo build --release --locked -p dalil
+      install -Dm755 target/release/dalil "$CRAFT_PART_INSTALL/usr/bin/dalil"
+      install -Dm644 assets/linux/dalil.desktop \
+        "$CRAFT_PART_INSTALL/usr/share/applications/dalil.desktop"
+      install -Dm644 assets/icons/dalil.svg \
+        "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/scalable/apps/dalil.svg"
+      for size in 16 24 32 48 64 128 256 512; do
+        install -Dm644 "assets/icons/png/dalil-$size.png" \
+          "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/${size}x${size}/apps/dalil.png"
+      done
+      install -Dm644 LICENSE "$CRAFT_PART_INSTALL/usr/share/doc/dalil/LICENSE"
+      install -Dm644 README.md "$CRAFT_PART_INSTALL/usr/share/doc/dalil/README.md"

@@ -1,6 +1,6 @@
 # scripts/ - fixtures and measurements
 
-Reproducible tooling for Cajonera tests and benchmarks (W15). Both fixture
+Reproducible tooling for Dalil tests and benchmarks (W15). Both fixture
 generators create the same layout, so a run on this Windows host and a run in
 WSL2/Linux can be compared.
 
@@ -41,8 +41,8 @@ folder.
 
 ## Idempotency
 
-Each run records what it generated in `<target>/.cajonera-fixtures.json`
-(Windows) or `<target>/.cajonera-fixtures/manifest` (Linux). Re-running with
+Each run records what it generated in `<target>/.dalil-fixtures.json`
+(Windows) or `<target>/.dalil-fixtures/manifest` (Linux). Re-running with
 the same parameters skips finished sets; changing a size or passing
 `-Recreate` / `--recreate` regenerates the affected set.
 
@@ -52,7 +52,7 @@ Windows (PowerShell):
 
 ```powershell
 # full default tree (slow for large-100k on NTFS)
-.\scripts\gen-fixtures.ps1 -Target D:\fixtures\cajonera
+.\scripts\gen-fixtures.ps1 -Target D:\fixtures\dalil
 
 # quick run for tests
 .\scripts\gen-fixtures.ps1 -Target D:\fixtures\quick -Sets small,deep,mixed `
@@ -66,21 +66,21 @@ Linux / WSL2:
 
 ```bash
 # full default tree
-scripts/gen-fixtures.sh --target /var/tmp/cajonera-fixtures
+scripts/gen-fixtures.sh --target /var/tmp/dalil-fixtures
 
 # quick run
-scripts/gen-fixtures.sh --target /var/tmp/cajonera-quick \
+scripts/gen-fixtures.sh --target /var/tmp/dalil-quick \
     --sets "small deep mixed" --small 10 --deep-levels 5 --large-file-mb 1
 
 # force regeneration
-scripts/gen-fixtures.sh --target /var/tmp/cajonera-quick --sets small --small 10 --recreate
+scripts/gen-fixtures.sh --target /var/tmp/dalil-quick --sets small --small 10 --recreate
 ```
 
 Verification:
 
 ```bash
-find /var/tmp/cajonera-quick -maxdepth 1 -mindepth 1 | sort
-find /var/tmp/cajonera-quick/small-10 -type f | wc -l
+find /var/tmp/dalil-quick -maxdepth 1 -mindepth 1 | sort
+find /var/tmp/dalil-quick/small-10 -type f | wc -l
 ```
 
 ## Search comparison (`compare-search.py`)
@@ -105,13 +105,13 @@ timestamped markdown report plus raw `.app.log` and `.samples.tsv` sidecars.
 scripts/measure.sh --check
 
 # measure against a fixture, explicit output path
-scripts/measure.sh --fixture /var/tmp/cajonera-fixtures/medium-10k --out /var/tmp/cajonera-report.md
+scripts/measure.sh --fixture /var/tmp/dalil-fixtures/medium-10k --out /var/tmp/dalil-report.md
 
 # write the report under docs/ (only when explicitly asked)
-scripts/measure.sh --fixture /var/tmp/cajonera-fixtures/large-100k --report-docs
+scripts/measure.sh --fixture /var/tmp/dalil-fixtures/large-100k --report-docs
 
 # reuse an already built binary
-scripts/measure.sh --fixture /var/tmp/cajonera-fixtures/small-100 --out /tmp/r.md --bin target/release/cajonera --no-build --duration 10
+scripts/measure.sh --fixture /var/tmp/dalil-fixtures/small-100 --out /tmp/r.md --bin target/release/dalil --no-build --duration 10
 ```
 
 **Status: skeleton.** The app does not emit tracing spans yet

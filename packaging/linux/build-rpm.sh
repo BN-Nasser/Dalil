@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the Cajonera RPM package (Fedora, openSUSE and relatives) on Linux.
+# Builds the Dalil RPM package (Fedora, openSUSE and relatives) on Linux.
 #
 # The version always comes from Cargo.toml; the binary is the release build of
 # this repository unless --binary points to an already built ELF executable.
@@ -9,8 +9,8 @@
 # on Fedora and openSUSE, rpm-tools on Arch).
 #
 # Usage:
-#   packaging/linux/build-rpm.sh                  # cargo build --release --locked -p cajonera
-#   packaging/linux/build-rpm.sh --skip-build     # reuse target/release/cajonera
+#   packaging/linux/build-rpm.sh                  # cargo build --release --locked -p dalil
+#   packaging/linux/build-rpm.sh --skip-build     # reuse target/release/dalil
 #   packaging/linux/build-rpm.sh --binary path    # package an existing ELF
 #   packaging/linux/build-rpm.sh --output dir
 
@@ -19,7 +19,7 @@ set -eu
 LINUX_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 . "$LINUX_DIR/common.sh"
 
-RPM_NAME=cajonera
+RPM_NAME=dalil
 
 usage() {
     awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
@@ -76,8 +76,8 @@ if [ -z "$BINARY" ]; then
     BINARY=$TARGET_DIR/release/$APP_NAME
     if [ "$SKIP_BUILD" -eq 0 ]; then
         command -v cargo >/dev/null 2>&1 || die "cargo not found; install Rust or pass --binary"
-        note "Building $APP_NAME $VERSION: cargo build --release --locked -p cajonera"
-        (cd "$REPO_ROOT" && cargo build --release --locked -p cajonera)
+        note "Building $APP_NAME $VERSION: cargo build --release --locked -p dalil"
+        (cd "$REPO_ROOT" && cargo build --release --locked -p dalil)
     elif [ ! -f "$BINARY" ]; then
         die "--skip-build: $BINARY does not exist"
     fi
@@ -142,7 +142,7 @@ Recommends: /usr/bin/ffmpeg
 Recommends: hicolor-icon-theme
 
 %description
-Cajonera is a native desktop file manager: it lists folders in streaming,
+Dalil is a native desktop file manager: it lists folders in streaming,
 previews and edits files, searches on demand, and integrates with the Linux
 desktop (MIME types, Trash, volumes and terminal).
 

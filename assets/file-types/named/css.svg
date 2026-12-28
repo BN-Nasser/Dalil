@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 2 120 120" width="120" height="120">
+<defs><linearGradient id="tile" x2="0" y2="1"><stop stop-color="#1572B6"/><stop offset="1" stop-color="#1572B6"/></linearGradient><linearGradient id="paper" x2="0" y2="1"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#EFEDF5"/></linearGradient><filter id="lift" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#05060D" flood-opacity=".3"/></filter></defs>
+<path d="M31 4h49l26 26v79a9 9 0 0 1-9 9H31a9 9 0 0 1-9-9V13a9 9 0 0 1 9-9z" fill="url(#paper)" filter="url(#lift)"/>
+<path d="M31 4h49l26 26v79a9 9 0 0 1-9 9H31a9 9 0 0 1-9-9V13a9 9 0 0 1 9-9z" fill="none" stroke="#1B1D30" stroke-opacity=".16" stroke-width="1.5"/>
+<path d="M64 28l28 10v24c0 18-12 28-28 34C48 90 36 80 36 62V38z" fill="#1572B6"/>
+<path d="M80 4l26 26H88a8 8 0 0 1-8-8z" fill="url(#tile)"/>
+</svg>

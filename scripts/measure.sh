@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# measure.sh - reproducible measurement runner for Cajonera.
+# measure.sh - reproducible measurement runner for Dalil.
 #
 # Target: Arch Linux + KDE Plasma + Wayland (the real machine).
 # WSL2 can run --check and the headless scene section, but WSL numbers are never
@@ -8,7 +8,7 @@
 # What it measures:
 #   - headless per-scene wall time (--scenes), with min/p50/p95/max over --reps;
 #   - Rune's own headless summary (GPU init, first frame, layout nodes, glyphs);
-#   - Rune launch marks and startup spans (CAJONERA_LAUNCH_MARKS=1), parsed
+#   - Rune launch marks and startup spans (DALIL_LAUNCH_MARKS=1), parsed
 #     from the app log: frame.first.presented, text.complete, input.ready,
 #     gpu.adapter/device, startup.* spans, ...;
 #   - a windowed run's RSS, thread count and CPU samples;
@@ -41,7 +41,7 @@ usage() {
     cat <<EOF
 Usage: $PROG (--out PATH | --report-docs) [options]
 
-Measures Cajonera on this machine and writes a timestamped markdown report
+Measures Dalil on this machine and writes a timestamped markdown report
 plus raw logs/samples. --check works anywhere; the rest needs Linux/WSL2.
 
 Options:
@@ -50,7 +50,7 @@ Options:
   --out PATH        report path (required unless --report-docs)
   --report-docs     write the report under docs/performance-<stamp>-<host>.md
   --bin PATH        use this binary instead of building
-  --no-build        do not build; use target/release/cajonera
+  --no-build        do not build; use target/release/dalil
   --scene NAME      scene for the windowed run (default: the real session/home)
   --scenes LIST     headless scene timing, comma separated, or "all"
                     (forces a release build with --features rune/tooling)
@@ -60,7 +60,7 @@ Options:
   --duration SEC    seconds to keep the window open and sampled (default 20)
   --interval SEC    sampling interval (default 0.5)
   --no-window       skip the windowed run (headless scenes only)
-  --tests           also time "cargo test -p cajonera"
+  --tests           also time "cargo test -p dalil"
   --force           overwrite an existing report
   --check           print environment/tool status and exit (works on WSL2)
   -- ARGS...        pass remaining arguments to the app
@@ -70,7 +70,7 @@ Examples:
   $PROG --check
   $PROG --scenes all --reps 20 --no-window --out /tmp/scenes.md
   $PROG --scenes large,files --scene large --out /tmp/run.md
-  $PROG --fixture /var/tmp/cajonera-fixtures/medium-10k --out /tmp/r.md
+  $PROG --fixture /var/tmp/dalil-fixtures/medium-10k --out /tmp/r.md
 EOF
 }
 
@@ -197,18 +197,18 @@ rune_field() { # LOG PATTERN
 
 # Selected launch marks as a markdown table (all marks stay in the raw log).
 mark_table() { # LOG
-    awk '/^cajonera-mark / { m[$2] = $3 } END {
+    awk '/^dalil-mark / { m[$2] = $3 } END {
         split("loop.built text.begin app.setup.done window.created frame.first.presented text.complete input.ready startup.ready.end startup.hooks.end gpu.device gpu.window.warmed frame.first.build frame.first.encoded frame.first.on_display", names, " ")
         for (i = 1; i in names; i++) if (names[i] in m) printf "| %s | %.1f ms |\n", names[i], m[names[i]]
     }' "$1"
 }
 
 span_table() { # LOG
-    awk '/^cajonera-span / { printf "| %s | %.1f ms |\n", $2, $3 }' "$1"
+    awk '/^dalil-span / { printf "| %s | %.1f ms |\n", $2, $3 }' "$1"
 }
 
 if [ "$CHECK" -eq 1 ]; then
-    echo 'Cajonera measurement environment check'
+    echo 'Dalil measurement environment check'
     echo
     capture_env
     echo '## Tools'
@@ -248,11 +248,11 @@ mkdir -p -- "$(dirname -- "$OUT")" || die "cannot create output directory for $O
 if [ -z "$BIN" ]; then
     if [ "$DO_BUILD" -eq 1 ]; then
         have cargo || die "cargo not found (build on the target machine or pass --bin)"
-        build_args=(--release -p cajonera)
+        build_args=(--release -p dalil)
         [ -n "$SCENES" ] && build_args+=(--features rune/tooling)
         ( cd "$REPO_ROOT" && cargo build "${build_args[@]}" ) || die "release build failed"
     fi
-    BIN=$REPO_ROOT/target/release/cajonera
+    BIN=$REPO_ROOT/target/release/dalil
 fi
 [ -x "$BIN" ] || die "binary not executable: $BIN"
 BIN=$(cd -- "$(dirname -- "$BIN")" && pwd -P)/$(basename -- "$BIN")
@@ -263,9 +263,9 @@ SCENE_DIR=${OUT}.scenes
 : > "$LOG"
 printf 'elapsed_s\trss_kb\tthreads\tcpu_pct\n' > "$SAMPLES"
 
-RUST_LOG=${RUST_LOG:-info,cajonera=debug,cajonera_core=debug}
+RUST_LOG=${RUST_LOG:-info,dalil=debug,dalil_core=debug}
 export RUST_LOG
-export CAJONERA_LAUNCH_MARKS=1
+export DALIL_LAUNCH_MARKS=1
 export RUNE_STARTUP_SPANS=1
 
 # ---- headless scenes ---------------------------------------------------------
@@ -378,7 +378,7 @@ tests_result=""
 if [ "$RUN_TESTS" -eq 1 ]; then
     have cargo || die "--tests needs cargo"
     test_start=$(date +%s%N)
-    ( cd "$REPO_ROOT" && cargo test -p cajonera ) > "$OUT.tests.log" 2>&1
+    ( cd "$REPO_ROOT" && cargo test -p dalil ) > "$OUT.tests.log" 2>&1
     test_code=$?
     test_end=$(date +%s%N)
     tests_wall=$(awk -v ns=$(( test_end - test_start )) 'BEGIN { printf "%.1f s", ns / 1e9 }')
@@ -388,7 +388,7 @@ fi
 
 # ---- report -----------------------------------------------------------------
 {
-    echo '# Cajonera measurement report'
+    echo '# Dalil measurement report'
     echo
     echo "- generated: \`$stamp\`"
     echo "- fixture (working directory only): \`${FIXTURE:-none}\`"
@@ -403,8 +403,8 @@ fi
     echo '```'
     echo "binary:   $BIN"
     echo "size:     $(stat -c '%s bytes' "$BIN" 2>/dev/null || echo unknown) ($(awk -v b="$(stat -c '%s' "$BIN" 2>/dev/null || echo 0)" 'BEGIN { printf "%.1f", b/1048576 }') MiB)"
-    if [ -e "$REPO_ROOT/target/debug/cajonera" ]; then
-        echo "debug:    $(stat -c '%s bytes' "$REPO_ROOT/target/debug/cajonera" 2>/dev/null) ($(awk -v b="$(stat -c '%s' "$REPO_ROOT/target/debug/cajonera" 2>/dev/null || echo 0)" 'BEGIN { printf "%.1f", b/1048576 }') MiB)"
+    if [ -e "$REPO_ROOT/target/debug/dalil" ]; then
+        echo "debug:    $(stat -c '%s bytes' "$REPO_ROOT/target/debug/dalil" 2>/dev/null) ($(awk -v b="$(stat -c '%s' "$REPO_ROOT/target/debug/dalil" 2>/dev/null || echo 0)" 'BEGIN { printf "%.1f", b/1048576 }') MiB)"
     fi
     echo "rustc:    $(rustc -V 2>/dev/null || echo unknown)"
     echo "cargo:    $(cargo -V 2>/dev/null || echo unknown)"
@@ -452,7 +452,7 @@ fi
     if [ "$RUN_TESTS" -eq 1 ]; then
         echo '## Tests'
         echo
-        echo "- \`cargo test -p cajonera\`: $tests_wall"
+        echo "- \`cargo test -p dalil\`: $tests_wall"
         echo "- $tests_result"
         echo "- log: \`$OUT.tests.log\`"
         echo
@@ -468,7 +468,7 @@ fi
     echo
     echo '## App log'
     echo
-    echo "Full log: \`$LOG\` (RUST_LOG=$RUST_LOG, CAJONERA_LAUNCH_MARKS=1)"
+    echo "Full log: \`$LOG\` (RUST_LOG=$RUST_LOG, DALIL_LAUNCH_MARKS=1)"
 } > "$OUT"
 
 printf 'Report: %s\n' "$OUT"

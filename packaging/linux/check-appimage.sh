@@ -1,9 +1,9 @@
 #!/bin/sh
-# Checks the update metadata of a built Cajonera AppImage: the X-AppImage-*
-# desktop keys, the embedded update information and the .zsync file.
+# Checks the update metadata of a built Dalil AppImage: the X-AppImage-*
+# desktop keys and that no update information is embedded.
 #
 # Usage:
-#   packaging/linux/check-appimage.sh [path/to/Cajonera.AppImage]
+#   packaging/linux/check-appimage.sh [path/to/Dalil.AppImage]
 #
 # Without a path it checks the AppImage of the current version in
 # packaging/linux/out/. It runs the AppImage runtime, but not the app.
@@ -15,7 +15,7 @@ LINUX_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
 VERSION=$(app_version)
 ARCH=$(appimage_arch)
-APPIMAGE=${1:-$LINUX_DIR/out/Cajonera-$VERSION-$ARCH.AppImage}
+APPIMAGE=${1:-$LINUX_DIR/out/Dalil-$VERSION-$ARCH.AppImage}
 [ -f "$APPIMAGE" ] || die "AppImage not found: $APPIMAGE"
 APPIMAGE=$(CDPATH= cd -- "$(dirname -- "$APPIMAGE")" && pwd)/$(basename -- "$APPIMAGE")
 
@@ -27,7 +27,7 @@ trap 'rm -rf "$WORK"' EXIT
 for file in "$APP_DESKTOP" "usr/share/applications/$APP_DESKTOP"; do
     for entry in \
         "X-AppImage-Homepage=$(project_url)" \
-        "X-AppImage-Name=Cajonera" \
+        "X-AppImage-Name=Dalil" \
         "X-AppImage-Version=$VERSION" \
         "X-AppImage-Arch=$ARCH" \
         "X-AppImage-UpdateURL=$(project_url)"; do
@@ -35,14 +35,8 @@ for file in "$APP_DESKTOP" "usr/share/applications/$APP_DESKTOP"; do
     done
 done
 
-expected="gh-releases-zsync|javicordero|cajonera|latest|Cajonera-*-$ARCH.AppImage.zsync"
-actual=$("$APPIMAGE" --appimage-updateinformation)
-[ "$actual" = "$expected" ] || die "unexpected update information: $actual"
+# No update feed is embedded (local only, not published).
+actual=$("$APPIMAGE" --appimage-updateinformation || true)
+[ -z "$actual" ] || die "unexpected update information: $actual"
 
-[ -s "$APPIMAGE.zsync" ] || die "missing $APPIMAGE.zsync (is zsyncmake installed?)"
-# The header is text; the rest of the file is binary.
-sha1=$(sha1sum "$APPIMAGE" | cut -d' ' -f1)
-head -c 2048 "$APPIMAGE.zsync" | grep -aFqx "SHA-1: $sha1" ||
-    die "$APPIMAGE.zsync does not match the AppImage"
-
-note "AppImage update metadata OK: $APPIMAGE"
+note "AppImage metadata OK (no update feed): $APPIMAGE"

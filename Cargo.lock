@@ -281,93 +281,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
-name = "cajonera"
-version = "0.6.5"
-dependencies = [
- "cajonera-core",
- "cajonera-winshare",
- "fastrand",
- "freedesktop-icons",
- "human_bytes",
- "jiff",
- "mime_guess",
- "open",
- "parking_lot",
- "rune",
- "rune-kit",
- "rune-settings",
- "rune-updater",
- "rust-i18n",
- "rustix",
- "serde",
- "serde_json",
- "sys-locale",
- "tempfile",
- "toml 1.2.3+spec-1.1.0",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "cajonera-core"
-version = "0.6.5"
-dependencies = [
- "bstr",
- "cajonera-winshare",
- "crossbeam-channel",
- "directories",
- "dunce",
- "fast_image_resize",
- "file-id",
- "filesize",
- "flate2",
- "freedesktop-desktop-entry",
- "freedesktop-icons",
- "globset",
- "hayro",
- "ignore",
- "image",
- "infer",
- "kamadak-exif",
- "lofty",
- "mime_guess",
- "notify",
- "notify-debouncer-full",
- "nucleo-matcher",
- "open",
- "parking_lot",
- "proptest",
- "rayon",
- "resvg",
- "rustix",
- "same-file",
- "serde",
- "serde_json",
- "sha2",
- "sysinfo",
- "tempfile",
- "thiserror 2.0.21",
- "toml 1.2.3+spec-1.1.0",
- "tracing",
- "trash",
- "ttf-parser",
- "windows-registry",
- "xattr",
- "xdg 3.0.0",
- "zbus",
- "zip",
-]
-
-[[package]]
-name = "cajonera-winshare"
-version = "0.6.5"
-dependencies = [
- "dunce",
- "windows",
- "windows-collections",
-]
-
-[[package]]
 name = "cc"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -527,6 +440,94 @@ checksum = "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a"
 dependencies = [
  "generic-array",
  "typenum",
+]
+
+[[package]]
+name = "dalil"
+version = "0.6.5"
+dependencies = [
+ "dalil-core",
+ "dalil-winshare",
+ "fastrand",
+ "freedesktop-icons",
+ "human_bytes",
+ "jiff",
+ "mime_guess",
+ "open",
+ "parking_lot",
+ "rune",
+ "rune-kit",
+ "rune-settings",
+ "rune-updater",
+ "rust-i18n",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sys-locale",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "dalil-core"
+version = "0.6.5"
+dependencies = [
+ "bstr",
+ "crossbeam-channel",
+ "dalil-winshare",
+ "directories",
+ "dunce",
+ "fast_image_resize",
+ "file-id",
+ "filesize",
+ "flate2",
+ "freedesktop-desktop-entry",
+ "freedesktop-icons",
+ "globset",
+ "hayro",
+ "ignore",
+ "image",
+ "infer",
+ "kamadak-exif",
+ "lofty",
+ "mime_guess",
+ "notify",
+ "notify-debouncer-full",
+ "nucleo-matcher",
+ "open",
+ "parking_lot",
+ "proptest",
+ "rayon",
+ "regex",
+ "resvg",
+ "rustix",
+ "same-file",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sysinfo",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "trash",
+ "ttf-parser",
+ "windows-registry",
+ "xattr",
+ "xdg 3.0.0",
+ "zbus",
+ "zip",
+]
+
+[[package]]
+name = "dalil-winshare"
+version = "0.6.5"
+dependencies = [
+ "dunce",
+ "windows",
+ "windows-collections",
 ]
 
 [[package]]

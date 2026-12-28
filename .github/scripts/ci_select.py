@@ -63,16 +63,16 @@ LAYER_RULES: tuple[tuple[str, frozenset[str], bool, str], ...] = (
         "cacharrito-config must not depend on UI or Wayland crates",
     ),
     (
-        "cajonera-core",
+        "dalil-core",
         frozenset({"rune", "winit", "wgpu"}),
         False,
-        "cajonera-core must not depend on UI crates",
+        "dalil-core must not depend on UI crates",
     ),
     (
-        "cajonera-winshare",
+        "dalil-winshare",
         frozenset({"rune", "winit", "wgpu"}),
         False,
-        "cajonera-winshare must not depend on UI crates",
+        "dalil-winshare must not depend on UI crates",
     ),
 )
 
