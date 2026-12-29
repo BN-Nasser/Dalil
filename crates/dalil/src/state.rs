@@ -1190,7 +1190,12 @@ impl AppState {
             .and_then(|panel| panel.preview_appearance())
             .or_else(|| self.config.as_ref().map(|file| &file.config().appearance));
         let Some(cfg) = appearance_cfg else {
-            return crate::theme::ThemeCustom::default();
+            return crate::theme::ThemeCustom {
+                file_area: self
+                    .active_backdrop()
+                    .map(|b| crate::theme::Color::from_hex(b.base)),
+                ..crate::theme::ThemeCustom::default()
+            };
         };
         crate::theme::ThemeCustom {
             accent: cfg
@@ -1229,7 +1234,8 @@ impl AppState {
             .and_then(|panel| panel.preview_appearance())
             .or_else(|| self.config.as_ref().map(|file| &file.config().appearance));
         match cfg {
-            Some(cfg) if cfg.background_image.is_none() => crate::backdrops::by_id(&cfg.backdrop),
+            Some(cfg) if cfg.background_image.is_none() => crate::backdrops::by_id(&cfg.backdrop)
+                .or_else(|| crate::backdrops::by_id(crate::backdrops::DEFAULT_BACKDROP)),
             Some(_) => None,
             None => crate::backdrops::by_id(crate::backdrops::DEFAULT_BACKDROP),
         }

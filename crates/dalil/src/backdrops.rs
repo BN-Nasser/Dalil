@@ -48,9 +48,9 @@ pub const DEFAULT_BACKDROP: &str = "ubuntu-black";
 pub const BACKDROPS: &[Backdrop] = &[
     Backdrop {
         id: "ubuntu-black",
-        base: "#0B0B0D",
-        end: "#17171B",
-        glow: "#2A2A33",
+        base: "#0A0A0A",
+        end: "#141414",
+        glow: "#262626",
         pattern: Pattern::Plain,
         photo: None,
     },
@@ -59,14 +59,6 @@ pub const BACKDROPS: &[Backdrop] = &[
         base: "#05070F",
         end: "#0D1226",
         glow: "#3B4A8A",
-        pattern: Pattern::Space,
-        photo: None,
-    },
-    Backdrop {
-        id: "nebula-violet",
-        base: "#0B0618",
-        end: "#1B0F33",
-        glow: "#6D3FA0",
         pattern: Pattern::Space,
         photo: None,
     },
@@ -87,51 +79,11 @@ pub const BACKDROPS: &[Backdrop] = &[
         photo: None,
     },
     Backdrop {
-        id: "royal-indigo",
-        base: "#0D0A24",
-        end: "#1E1850",
-        glow: "#4B3FA0",
-        pattern: Pattern::Dots,
-        photo: None,
-    },
-    Backdrop {
         id: "emerald-night",
         base: "#04120C",
         end: "#0B2A1D",
         glow: "#1E7A52",
         pattern: Pattern::Plain,
-        photo: None,
-    },
-    Backdrop {
-        id: "forest-moss",
-        base: "#0A1208",
-        end: "#1C2E14",
-        glow: "#4A7A2E",
-        pattern: Pattern::Diagonal,
-        photo: None,
-    },
-    Backdrop {
-        id: "burgundy-wine",
-        base: "#16060D",
-        end: "#33101F",
-        glow: "#8A2C4A",
-        pattern: Pattern::Plain,
-        photo: None,
-    },
-    Backdrop {
-        id: "copper-dusk",
-        base: "#140B06",
-        end: "#2E1A0E",
-        glow: "#A05A2C",
-        pattern: Pattern::Diagonal,
-        photo: None,
-    },
-    Backdrop {
-        id: "obsidian-gold",
-        base: "#0D0B06",
-        end: "#211A0C",
-        glow: "#B8912F",
-        pattern: Pattern::Dots,
         photo: None,
     },
     Backdrop {
@@ -157,108 +109,6 @@ pub const BACKDROPS: &[Backdrop] = &[
         glow: "#3A5A7A",
         pattern: Pattern::Dots,
         photo: None,
-    },
-    Backdrop {
-        id: "plum-velvet",
-        base: "#12071A",
-        end: "#271036",
-        glow: "#7A3FA0",
-        pattern: Pattern::Plain,
-        photo: None,
-    },
-    Backdrop {
-        id: "crimson-eclipse",
-        base: "#120408",
-        end: "#2A0A12",
-        glow: "#A02C3A",
-        pattern: Pattern::Space,
-        photo: None,
-    },
-    Backdrop {
-        id: "nasa-cosmic-cliffs",
-        base: "#0A0E1A",
-        end: "#141C33",
-        glow: "#3A5A8A",
-        pattern: Pattern::Plain,
-        photo: Some(include_bytes!(
-            "../../../assets/backdrops/nasa-cosmic-cliffs.jpg"
-        )),
-    },
-    Backdrop {
-        id: "nasa-eagle-nebula",
-        base: "#0B0812",
-        end: "#1A1226",
-        glow: "#5A3A7A",
-        pattern: Pattern::Plain,
-        photo: Some(include_bytes!(
-            "../../../assets/backdrops/nasa-eagle-nebula.jpg"
-        )),
-    },
-    Backdrop {
-        id: "nasa-orion",
-        base: "#0A0A14",
-        end: "#181830",
-        glow: "#4A4A8A",
-        pattern: Pattern::Plain,
-        photo: Some(include_bytes!("../../../assets/backdrops/nasa-orion.jpg")),
-    },
-    Backdrop {
-        id: "nasa-milky-way",
-        base: "#060812",
-        end: "#10142A",
-        glow: "#33407A",
-        pattern: Pattern::Plain,
-        photo: Some(include_bytes!(
-            "../../../assets/backdrops/nasa-milky-way.jpg"
-        )),
-    },
-    Backdrop {
-        id: "nasa-aurora",
-        base: "#04120E",
-        end: "#0A2A20",
-        glow: "#1E8A66",
-        pattern: Pattern::Plain,
-        photo: Some(include_bytes!("../../../assets/backdrops/nasa-aurora.jpg")),
-    },
-    Backdrop {
-        id: "nasa-aurora-city",
-        base: "#061014",
-        end: "#0E2430",
-        glow: "#2A7A8A",
-        pattern: Pattern::Plain,
-        photo: Some(include_bytes!(
-            "../../../assets/backdrops/nasa-aurora-city.jpg"
-        )),
-    },
-    Backdrop {
-        id: "nasa-earth-night",
-        base: "#05070F",
-        end: "#0D1426",
-        glow: "#2C4A8A",
-        pattern: Pattern::Plain,
-        photo: Some(include_bytes!(
-            "../../../assets/backdrops/nasa-earth-night.jpg"
-        )),
-    },
-    Backdrop {
-        id: "eso-milky-way",
-        base: "#070A14",
-        end: "#121A2E",
-        glow: "#3A4A7A",
-        pattern: Pattern::Plain,
-        photo: Some(include_bytes!(
-            "../../../assets/backdrops/eso-milky-way.jpg"
-        )),
-    },
-    Backdrop {
-        id: "rubin-milky-way",
-        base: "#070912",
-        end: "#12162A",
-        glow: "#3A447A",
-        pattern: Pattern::Plain,
-        photo: Some(include_bytes!(
-            "../../../assets/backdrops/rubin-milky-way.jpg"
-        )),
     },
 ];
 
@@ -510,7 +360,9 @@ mod tests {
 
     #[test]
     fn library_is_dark_and_complete() {
-        assert!(BACKDROPS.len() >= 12);
+        assert_eq!(BACKDROPS.len(), 8);
+        assert!(by_id("nasa-cosmic-cliffs").is_none());
+        assert!(BACKDROPS.iter().all(|b| b.photo.is_none()));
         assert_eq!(by_id(DEFAULT_BACKDROP).unwrap().id, "ubuntu-black");
         for backdrop in BACKDROPS {
             let base = Color::from_hex(backdrop.base);

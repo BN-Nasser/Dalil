@@ -193,7 +193,7 @@ setting_enum! {
 
 setting_enum! {
     /// Color scheme.
-    Theme { System => "system", Mocha => "mocha", DalilGold => "dalil-gold", Latte => "latte", Dracula => "dracula", Nord => "nord", TokyoNight => "tokyo-night", RosePine => "rose-pine", Gruvbox => "gruvbox", Dark => "dark", DarkGray => "dark_gray", Light => "light", YaruDark => "yaru-dark", YaruLight => "yaru-light", Frappe => "frappe", Macchiato => "macchiato", RosePineMoon => "rose-pine-moon", RosePineDawn => "rose-pine-dawn", SolarizedDark => "solarized-dark", SolarizedLight => "solarized-light", OneDark => "one-dark", AyuMirage => "ayu-mirage", AyuLight => "ayu-light", MaterialOcean => "material-ocean", Everforest => "everforest", Kanagawa => "kanagawa", Nightfox => "nightfox", Monokai => "monokai", NightOwl => "night-owl", GitHubDark => "github-dark", GitHubLight => "github-light", Synthwave => "synthwave", Cobalt => "cobalt" } default System
+    Theme { System => "system", Mocha => "mocha", DalilGold => "dalil-gold", Latte => "latte", Dracula => "dracula", Nord => "nord", TokyoNight => "tokyo-night", RosePine => "rose-pine", Gruvbox => "gruvbox", Dark => "dark", DarkGray => "dark_gray", Light => "light", YaruDark => "yaru-dark", YaruLight => "yaru-light", Frappe => "frappe", Macchiato => "macchiato", RosePineMoon => "rose-pine-moon", RosePineDawn => "rose-pine-dawn", SolarizedDark => "solarized-dark", SolarizedLight => "solarized-light", OneDark => "one-dark", AyuMirage => "ayu-mirage", AyuLight => "ayu-light", MaterialOcean => "material-ocean", Everforest => "everforest", Kanagawa => "kanagawa", Nightfox => "nightfox", Monokai => "monokai", NightOwl => "night-owl", GitHubDark => "github-dark", GitHubLight => "github-light", Synthwave => "synthwave", Cobalt => "cobalt" } default YaruDark
 }
 
 setting_enum! {
@@ -1624,7 +1624,7 @@ root = "/home/u"
         let config = Config::default();
         assert_eq!(config.general.language, Language::En);
         assert_eq!(config.general.session_restore, SessionRestore::Last);
-        assert_eq!(config.appearance.theme, Theme::System);
+        assert_eq!(config.appearance.theme, Theme::YaruDark);
         assert_eq!(config.appearance.icon_size, 48);
         assert!(!config.appearance.show_hidden);
         assert!(config.appearance.folders_first);
@@ -1680,7 +1680,7 @@ root = "/home/u"
             "[general]\nlanguage = \"fr\"\n[appearance]\ntheme = \"neon\"\n[views]\ndefault_mode = 3\n",
         );
         assert_eq!(config.general.language, Language::En);
-        assert_eq!(config.appearance.theme, Theme::System);
+        assert_eq!(config.appearance.theme, Theme::YaruDark);
         assert_eq!(config.views.default_mode, DefaultView::Details);
         assert_eq!(issues.len(), 3);
     }

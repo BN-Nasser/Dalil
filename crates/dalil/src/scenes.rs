@@ -101,18 +101,9 @@ pub const ALL: &[Scene] = &[
     ("sidebar-normal", sidebar_normal),
     ("backdrop-ubuntu-black", backdrop_ubuntu_black),
     ("backdrop-deep-space", backdrop_deep_space),
-    ("backdrop-nebula-violet", backdrop_nebula_violet),
     ("backdrop-galaxy-teal", backdrop_galaxy_teal),
     ("backdrop-midnight-navy", backdrop_midnight_navy),
     ("backdrop-emerald-night", backdrop_emerald_night),
-    ("backdrop-burgundy-wine", backdrop_burgundy_wine),
-    ("backdrop-obsidian-gold", backdrop_obsidian_gold),
-    ("backdrop-nasa-cosmic-cliffs", backdrop_nasa_cosmic_cliffs),
-    ("backdrop-nasa-eagle-nebula", backdrop_nasa_eagle_nebula),
-    ("backdrop-nasa-aurora", backdrop_nasa_aurora),
-    ("backdrop-nasa-earth-night", backdrop_nasa_earth_night),
-    ("backdrop-eso-milky-way", backdrop_eso_milky_way),
-    ("backdrop-rubin-milky-way", backdrop_rubin_milky_way),
     ("context-submenus", context_submenus),
     ("context-submenu-open", context_submenu_open),
     ("settings-colors-swatches", settings_colors_swatches),
@@ -1707,9 +1698,6 @@ fn backdrop_ubuntu_black(state: &mut AppState) {
 fn backdrop_deep_space(state: &mut AppState) {
     backdrop_with(state, "deep-space");
 }
-fn backdrop_nebula_violet(state: &mut AppState) {
-    backdrop_with(state, "nebula-violet");
-}
 fn backdrop_galaxy_teal(state: &mut AppState) {
     backdrop_with(state, "galaxy-teal");
 }
@@ -1718,30 +1706,6 @@ fn backdrop_midnight_navy(state: &mut AppState) {
 }
 fn backdrop_emerald_night(state: &mut AppState) {
     backdrop_with(state, "emerald-night");
-}
-fn backdrop_burgundy_wine(state: &mut AppState) {
-    backdrop_with(state, "burgundy-wine");
-}
-fn backdrop_obsidian_gold(state: &mut AppState) {
-    backdrop_with(state, "obsidian-gold");
-}
-fn backdrop_nasa_cosmic_cliffs(state: &mut AppState) {
-    backdrop_with(state, "nasa-cosmic-cliffs");
-}
-fn backdrop_nasa_eagle_nebula(state: &mut AppState) {
-    backdrop_with(state, "nasa-eagle-nebula");
-}
-fn backdrop_nasa_aurora(state: &mut AppState) {
-    backdrop_with(state, "nasa-aurora");
-}
-fn backdrop_nasa_earth_night(state: &mut AppState) {
-    backdrop_with(state, "nasa-earth-night");
-}
-fn backdrop_eso_milky_way(state: &mut AppState) {
-    backdrop_with(state, "eso-milky-way");
-}
-fn backdrop_rubin_milky_way(state: &mut AppState) {
-    backdrop_with(state, "rubin-milky-way");
 }
 
 fn context_submenus_with(state: &mut AppState, open: Option<&str>) {

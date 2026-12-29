@@ -492,7 +492,7 @@ impl Palette {
             // names stay clear on the dark backdrop.
             let white = Color::from_hex("#FFFFFF");
             self.bg = base;
-            self.surface = base.mix(white, 0.11);
+            self.surface = base.mix(white, 0.16);
             self.surface_hover = base.mix(white, 0.17);
             self.surface_active = base.mix(white, 0.23);
             self.surface_overlay = base.mix(white, 0.15);
@@ -640,6 +640,7 @@ pub enum ThemeMode {
     Dark,
     DarkGray,
     Light,
+    #[default]
     YaruDark,
     YaruLight,
     Frappe,
@@ -662,7 +663,6 @@ pub enum ThemeMode {
     Synthwave,
     Cobalt,
     /// Follow the OS appearance (dark -> Mocha, light -> Latte).
-    #[default]
     System,
 }
 
@@ -1126,8 +1126,8 @@ mod tests {
     }
 
     #[test]
-    fn theme_mode_follows_the_system_by_default() {
-        assert_eq!(ThemeMode::default(), ThemeMode::System);
+    fn theme_mode_defaults_to_yaru_dark() {
+        assert_eq!(ThemeMode::default(), ThemeMode::YaruDark);
         assert_eq!(ThemeMode::Dark.resolve(false), Appearance::Dark);
         assert_eq!(ThemeMode::Light.resolve(true), Appearance::Light);
         assert_eq!(ThemeMode::System.resolve(true), Appearance::Mocha);
