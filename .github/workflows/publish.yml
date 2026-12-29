@@ -76,7 +76,7 @@ jobs:
           name: windows-packages
           path: |
             Dalil-0.6.5-windows-x64.zip
-            dist/*.exe
+            packaging/out/*.exe
           if-no-files-found: warn
 
   release:
@@ -92,14 +92,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cd artifacts && sha256sum * > SHA256SUMS || true
+          mkdir -p release-assets
+          find artifacts -type f \( -name '*.deb' -o -name '*.AppImage' -o -name '*.tar.gz' -o -name '*.zip' -o -name '*-setup.exe' -o -name '*.snap' \) -exec cp {} release-assets/ \;
+          cd release-assets && sha256sum * > SHA256SUMS && ls -la
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --title "Dalil $GITHUB_REF_NAME" \
             --notes "Dalil $GITHUB_REF_NAME — 32 themes, folder icon library, crescent toggle. Windows installer + zip, Linux .deb/AppImage/tarball, signed APT and Snap. Based on Cajonera by Javi Cordero (MIT)." \
             * || gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber *
 
   pages:
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
+    if: github.ref == 'refs/heads/main'
     needs: [linux]
     runs-on: ubuntu-latest
     environment:
