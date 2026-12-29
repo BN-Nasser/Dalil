@@ -58,3 +58,26 @@ Everything public is English only; Arabic lives in the app.
 - Signed APT repository generated locally and verified with an
   isolated `apt-get update` + `apt-cache policy` (candidate 0.6.5-1,
   signature accepted).
+
+## Published 2026-12-29
+
+- Public repo live: https://github.com/BN-Nasser/Dalil (main pushed;
+  history rewritten only to strip `.github/workflows`, because the
+  available GitHub token lacks the `workflow` scope and the GitHub App
+  integration cannot write workflow files — 403).
+- `APT_SIGNING_KEY` secret is set (value never printed).
+- Website + signed APT live on GitHub Pages from the `gh-pages`
+  branch: https://bn-nasser.github.io/Dalil/ — verified as a visitor,
+  English only, gallery of real screenshots, mobile media query.
+  APT verified with an isolated `apt-get update` against the live URL
+  (candidate 0.6.5-1, signature accepted) and a downloaded .deb whose
+  SHA256 matches the release.
+- Release `dalil-v0.6.5` live with Linux .deb, AppImage, tarball and
+  SHA256SUMS.
+- Remaining, blocked on maintainer authorization: adding the workflow
+  files (needs `gh auth refresh -s workflow` device authorization by
+  the maintainer, or a token with workflow scope). Once workflows land,
+  CI builds the Windows installer + zip and the Snap, and Pages/APT
+  deploy from Actions. Snap additionally needs the maintainer's
+  Snapcraft credentials and Snap Store classic-confinement review;
+  the name `dalil` is not yet registered in the store.
