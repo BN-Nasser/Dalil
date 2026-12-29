@@ -1,0 +1,11 @@
+Origin: Dalil
+Label: Dalil
+Suite: stable
+Codename: stable
+Architectures: amd64
+Components: main
+Description: Dalil file manager — signed APT repository
+Date: Tue, 29 Dec 2026 01:45:45 +0000
+SHA256:
+ e94385f584093f08c22aef8cfb3ce1060515a68aa4a279587ff4f2499e0ea15d      971 main/binary-amd64/Packages
+ 056d11a45e39b6b3cd0610c827fad6a591a4d54a24b7b5b882b3117b98569655      640 main/binary-amd64/Packages.gz

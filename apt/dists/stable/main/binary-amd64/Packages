@@ -1,0 +1,22 @@
+Package: dalil
+Version: 0.6.5-1
+Architecture: amd64
+Maintainer: Dalil maintainers <dalil@localhost>
+Installed-Size: 86296
+Depends: libc6 (>= 2.39), libfontconfig1, libgcc-s1, libvulkan1, libwayland-client0, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxkbcommon-x11-0, libxkbcommon0
+Recommends: mesa-vulkan-drivers, fontconfig, hicolor-icon-theme, dbus-user-session, ffmpeg
+Filename: pool/main/d/dalil/dalil_0.6.5-1_amd64.deb
+Size: 28722706
+MD5sum: 6b8c91ee6a99b97c1f5a6c71a2555abb
+SHA1: 1f5c7079bc007a2ee8f87f0a2aa62c31e4ccad49
+SHA256: b4a8150b043eb2ff5457470f72b4d452323e97325e455eba0dda067f48469879
+Section: utils
+Priority: optional
+Description: native file manager built with Rust and Rune
+ Dalil is a native desktop file manager: it lists folders in
+ streaming, previews and edits files, searches on demand, and
+ integrates with the Linux desktop (MIME types, Trash, volumes and
+ terminal).
+ .
+ The product target is Arch Linux + KDE Plasma 6 + Wayland.
+
