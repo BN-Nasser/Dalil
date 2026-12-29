@@ -55,7 +55,11 @@ fn mono_style() -> rune::tok::TextStyle {
 /// Renders the list view for one pane.
 pub fn view<S: FilesHost>(s: &S) -> El {
     let p = s.palette();
-    let row_h = s.files().density.list_row();
+    let row_h = s
+        .files()
+        .grid
+        .icon_size
+        .row_height(s.files().density.list_row());
     let count = s.entries().len();
 
     let mut root = col()
@@ -221,12 +225,7 @@ fn row_el<S: FilesHost>(s: &S, i: usize, row_h: f32) -> El {
         .center_y()
         .child(super::row_handle::<S>(
             &entry.path,
-            listing_icon(
-                s,
-                entry,
-                (s.files().grid.icon_size.px() * 0.42).clamp(16.0, 28.0),
-            )
-            .a11y_hidden(),
+            listing_icon(s, entry, s.files().grid.icon_size.row_icon_px()).a11y_hidden(),
             label,
         ))
         .child(el().grow(1.0));

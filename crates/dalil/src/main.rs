@@ -99,6 +99,8 @@ fn main() {
         eprintln!("dalil: could not apply the application icon: {error}");
     }
     let app = rune::App::new(spec)
+        // Open maximized, like a file manager should.
+        .maximized(true)
         // Open immediately on the CPU renderer for first-frame speed, then always
         // hand over to the GPU in the background (including WARP / lavapipe on
         // software-only systems) so Rune's shared GPU is live for native out-of-window

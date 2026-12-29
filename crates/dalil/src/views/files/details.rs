@@ -299,7 +299,11 @@ fn mono_style() -> rune::tok::TextStyle {
 pub fn view<S: FilesHost>(s: &S) -> El {
     let p = s.palette();
     let kit = kit_for(&p);
-    let row_h = s.files().density.details_row();
+    let row_h = s
+        .files()
+        .grid
+        .icon_size
+        .row_height(s.files().density.details_row());
     let count = s.entries().len();
     let locale = crate::i18n::current();
     let today = jiff::ZonedDateTime::now().date();
@@ -576,12 +580,7 @@ fn cell_el<S: FilesHost>(
                 .h_full()
                 .child(super::row_handle::<S>(
                     &entry.path,
-                    listing_icon(
-                        s,
-                        entry,
-                        (s.files().grid.icon_size.px() * 0.42).clamp(16.0, 28.0),
-                    )
-                    .a11y_hidden(),
+                    listing_icon(s, entry, s.files().grid.icon_size.row_icon_px()).a11y_hidden(),
                     label,
                 ))
                 .child(el().grow(1.0));

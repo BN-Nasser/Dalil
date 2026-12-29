@@ -51,6 +51,7 @@ const KNOWN_KEYS: &[(&str, &[&str])] = &[
             "theme",
             "accent",
             "background_tint",
+            "sidebar_color",
             "background_image",
             "backdrop",
             "backdrop_darkness",
@@ -96,6 +97,7 @@ const KNOWN_KEYS: &[(&str, &[&str])] = &[
         "sidebar",
         &[
             "initialized",
+            "collapsed_default_applied",
             "sections",
             "order",
             "bottom_order",
@@ -1539,6 +1541,13 @@ mod tests {
     fn parse(source: &str) -> (Config, Vec<Issue>) {
         let document: Table = source.parse().expect("test TOML must be valid");
         Config::from_document(&document)
+    }
+
+    #[test]
+    fn sidebar_collapsed_default_applied_is_a_known_key() {
+        let (config, issues) = parse("[sidebar]\ncollapsed_default_applied = true\n");
+        assert!(issues.is_empty(), "no unknown-key warning: {issues:?}");
+        assert!(config.sidebar.collapsed_default_applied);
     }
 
     #[test]

@@ -790,11 +790,19 @@ impl AppState {
         // The zoom level is a saved setting, not a session tweak: it applies
         // to every folder and view and survives closing the app and
         // restarting the machine.
-        if let Some(file) = self.config.as_mut()
-            && file.config().appearance.icon_size != size
-        {
-            file.config_mut().appearance.icon_size = size;
-            let _ = file.save();
+        let save_error = match self.config.as_mut() {
+            Some(file) if file.config().appearance.icon_size != size => {
+                file.config_mut().appearance.icon_size = size;
+                file.save().err()
+            }
+            _ => None,
+        };
+        if let Some(error) = save_error {
+            // Never lose the zoom silently: say why it could not save.
+            self.push_toast(
+                dalil_core::ToastLevel::Error,
+                format!("Could not save zoom level: {error}"),
+            );
         }
     }
 
@@ -2679,6 +2687,25 @@ impl AppState {
     pub fn toggle_sidebar(&mut self) {
         self.shell.sidebar_collapsed = !self.shell.sidebar_collapsed;
         self.shell.sidebar.collapsed = self.shell.sidebar_collapsed;
+        self.mark_session_dirty();
+    }
+
+    /// Drag the sidebar edge by `dx` points (inverted in RTL, where the
+    /// sidebar sits on the right). The width clamps to the design range and
+    /// persists through the debounced session save.
+    pub fn resize_sidebar_by(&mut self, dx: f32, rtl: bool) {
+        let delta = if rtl { -dx } else { dx };
+        if delta == 0.0 || !delta.is_finite() {
+            return;
+        }
+        let next = (self.shell.sidebar.resolved_width() + delta).clamp(
+            crate::views::metrics::SIDEBAR_MIN,
+            crate::views::metrics::SIDEBAR_MAX,
+        );
+        if (next - self.shell.sidebar.width).abs() < f32::EPSILON {
+            return;
+        }
+        self.shell.sidebar.width = next;
         self.mark_session_dirty();
     }
 

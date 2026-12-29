@@ -70,6 +70,18 @@ impl IconSize {
         f32::from(self.0)
     }
 
+    /// Icon size inside a details/list row: the saved zoom stays visible
+    /// there too, not just in the grid.
+    pub fn row_icon_px(self) -> f32 {
+        (self.px() * 0.42).clamp(16.0, 54.0)
+    }
+
+    /// Row height for details/list at this zoom: the density base plus
+    /// whatever the bigger row icon needs.
+    pub fn row_height(self, base: f32) -> f32 {
+        base + (self.row_icon_px() - 20.0).max(0.0)
+    }
+
     /// The square cell side: icon + 44 (two-line label included).
     pub fn cell(self) -> f32 {
         self.px() + 44.0

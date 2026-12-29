@@ -114,7 +114,7 @@ pub fn view(s: &AppState, m: &ShellView) -> El {
     let mut body = row().key("shell/body").w_full().grow(1.0).min_h(0.0);
     if !m.sidebar_collapsed && !m.narrow {
         body = body.child(sidebar::sidebar(s, &m.sidebar, appearance));
-        body = body.child(split_divider(appearance, "sidebar"));
+        body = body.child(sidebar_resize_handle(appearance));
     }
     let mut work = row()
         .key("shell/work")
@@ -413,15 +413,28 @@ pub(super) fn split_divider(appearance: theme::Appearance, id: &'static str) -> 
     split_divider_owned(appearance, id.to_owned())
 }
 
+/// The sidebar's edge: an 8pt grab strip with a 1pt line, drag to resize.
+/// The width persists through the session save.
+fn sidebar_resize_handle(appearance: theme::Appearance) -> El {
+    let p = appearance.palette();
+    let rtl = crate::i18n::current().is_rtl();
+    divider_backing(appearance, row())
+        .key("divider/sidebar")
+        .w(metrics::DIVIDER_HIT)
+        .h_full()
+        .justify_center()
+        .hover_fill(p.accent_muted.ink())
+        .cursor(rune::Cursor::ResizeColumn)
+        .on_drag(move |s: &mut AppState, d, _tx| {
+            if d.phase == rune::Phase::Move {
+                s.resize_sidebar_by(d.dx, rtl);
+            }
+        })
+        .child(el().w(1.0).h_full().fill(p.border_subtle.ink()))
+}
+
 fn split_divider_owned(appearance: theme::Appearance, id: String) -> El {
     let p = appearance.palette();
-    if id == "sidebar" {
-        return el()
-            .key(format!("divider/{id}"))
-            .w(1.0)
-            .h_full()
-            .fill(p.border_subtle.ink());
-    }
     divider_backing(appearance, row())
         .key(format!("divider/{id}"))
         .w(metrics::DIVIDER_HIT)

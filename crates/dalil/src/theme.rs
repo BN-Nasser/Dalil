@@ -584,8 +584,9 @@ impl Palette {
     }
     /// Scroll bar for a `.scroll(...)` viewport (design §5.11): the certified native
     /// rune-kit bar over the viewport's end edge — 10pt strip, 6pt thumb inset 2,
-    /// radius 3, drawn minimum length 24, no arrows or track fill \u2014 always visible
-    /// while content overflows instead of fading at rest. Mount it with
+    /// radius 3, drawn minimum length 24, no arrows or track fill. It stays hidden
+    /// at rest, fades in while scrolling (or while the pointer holds the thumb),
+    /// and never shows when the content fits. Mount it with
     /// `viewport.scroll_bar_styled(palette.scroll_bar_style())`.
     pub fn scroll_bar_style(&self) -> rune_kit::ScrollBarStyle {
         rune_kit::ScrollBarStyle::native(
@@ -593,7 +594,12 @@ impl Palette {
             self.scrollbar_thumb_hover.to_rune(),
         )
         .inside()
-        .always_visible()
+        .scroll_only()
+        .hold(std::time::Duration::from_millis(800))
+        .fade(
+            rune::Curve::tween(0.15, rune::Easing::EASE_OUT),
+            rune::Curve::tween(0.25, rune::Easing::EASE_IN),
+        )
         .webkit_parts(10.0, 2.0, 2.0)
         .min_thumb(28.0)
     }
@@ -1565,36 +1571,56 @@ mod tests {
     }
 
     #[test]
-    fn scroll_bar_thumb_shows_at_rest_only_when_mounted() {
+    fn scroll_bar_thumb_hides_at_rest_and_shows_while_scrolling() {
         use rune::{Env, Runtime, ScrollBars};
 
-        for mounted in [false, true] {
-            let mut rt = Runtime::new(
-                mounted,
-                scroll_bar_viewport,
-                (200.0, 100.0),
-                Env::new(true, 1.0),
-            );
-            // Even with the system pref hiding bars at rest, the mounted bar stays up.
-            rt.set_system_scroll_bars(ScrollBars::WhenScrolling);
-            let _ = rt.frame(0.0);
-            let thumb = rt
-                .elements()
+        let thumb_opacity = |rt: &Runtime<bool>| {
+            rt.elements()
                 .into_iter()
-                .find(|e| e.key.as_deref() == Some("thumb"));
-            if mounted {
-                let thumb = thumb.expect("mounted scroll bar draws a thumb");
-                assert!(
-                    thumb.opacity > 0.99,
-                    "thumb visible at rest, opacity {}",
-                    thumb.opacity
-                );
-                assert!(thumb.rect[2] >= 4.0, "thumb width {}", thumb.rect[2]);
-                assert!(thumb.rect[3] >= 20.0, "thumb length {}", thumb.rect[3]);
-            } else {
-                assert!(thumb.is_none(), "plain scroll viewport draws no thumb");
-            }
+                .find(|e| e.key.as_deref() == Some("thumb"))
+                .map(|e| e.opacity)
+        };
+
+        // Unmounted: no thumb at all.
+        let mut rt = Runtime::new(
+            false,
+            scroll_bar_viewport,
+            (200.0, 100.0),
+            Env::new(true, 1.0),
+        );
+        rt.set_system_scroll_bars(ScrollBars::WhenScrolling);
+        let _ = rt.frame(0.0);
+        assert_eq!(thumb_opacity(&rt), None, "plain viewport draws no thumb");
+
+        // Mounted: hidden at rest, visible while scrolling, fades back out.
+        let mut rt = Runtime::new(
+            true,
+            scroll_bar_viewport,
+            (200.0, 100.0),
+            Env::new(true, 1.0),
+        );
+        rt.set_system_scroll_bars(ScrollBars::WhenScrolling);
+        for _ in 0..30 {
+            let _ = rt.frame(1.0 / 60.0);
         }
+        assert_eq!(
+            thumb_opacity(&rt),
+            Some(0.0),
+            "thumb hidden at rest even though content overflows"
+        );
+        rt.wheel(100.0, 50.0, -60.0);
+        for _ in 0..20 {
+            let _ = rt.frame(1.0 / 60.0);
+        }
+        let shown = thumb_opacity(&rt).expect("mounted scroll bar draws a thumb");
+        assert!(
+            shown > 0.95,
+            "thumb visible while scrolling, opacity {shown}"
+        );
+        for _ in 0..180 {
+            let _ = rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(thumb_opacity(&rt), Some(0.0), "thumb fades out after rest");
     }
 
     #[test]
