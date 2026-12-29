@@ -1,0 +1,150 @@
+name: Publish Dalil
+
+# One pipeline for every channel Mohamed approved (2026-12-28):
+# GitHub release (.deb, AppImage, tarball, Windows installer + zip,
+# SHA256SUMS), signed APT repository + premium website on GitHub Pages,
+# and a Snap build (uploaded when store credentials exist; classic
+# confinement still needs Snap Store review).
+# No Flatpak.
+
+on:
+  push:
+    tags: ["v*.*.*", "dalil-v*"]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev \
+            libvulkan-dev libfontconfig1-dev pkg-config dpkg-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test
+        run: cargo test --workspace --locked
+      - name: Build release binary
+        run: cargo build --release --locked -p dalil
+      - name: Package .deb, tarball, AppImage
+        run: |
+          umask 022
+          mkdir -p dist
+          packaging/linux/build-deb.sh --output "$PWD/dist"
+          packaging/linux/build-tarball.sh --output "$PWD/dist"
+          curl -fsSL -o /tmp/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/appimagetool
+          APPIMAGETOOL=/tmp/appimagetool packaging/linux/build-appimage.sh --output "$PWD/dist"
+          cd dist && sha256sum dalil_* Dalil-* > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: dist/
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build release binary
+        run: cargo build --release --locked -p dalil
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/dalil.exe dist/
+          Copy-Item LICENSE, README.md dist/
+          Compress-Archive -Path dist/* -DestinationPath Dalil-0.6.5-windows-x64.zip
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging/dalil.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-packages
+          path: |
+            Dalil-0.6.5-windows-x64.zip
+            dist/*.exe
+          if-no-files-found: warn
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd artifacts && sha256sum * > SHA256SUMS || true
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --title "Dalil $GITHUB_REF_NAME" \
+            --notes "Dalil $GITHUB_REF_NAME — 32 themes, folder icon library, crescent toggle. Windows installer + zip, Linux .deb/AppImage/tarball, signed APT and Snap. Based on Cajonera by Javi Cordero (MIT)." \
+            * || gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber *
+
+  pages:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
+    needs: [linux]
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-packages
+          path: dist
+      - name: Assemble website + signed APT repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          umask 022
+          mkdir -p site
+          cp -r website/* site/
+          packaging/linux/make-apt-repo.sh dist site/apt
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+  snap:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: snapcore/action-build@v1
+        id: build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snap-package
+          path: ${{ steps.build.outputs.snap }}
+      - name: Upload to Snap Store (when credentials are configured)
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          if [ -n "$SNAPCRAFT_STORE_CREDENTIALS" ]; then
+            sudo snap install snapcraft --classic
+            snapcraft upload --release=stable "${{ steps.build.outputs.snap }}"
+          else
+            echo "SNAPCRAFT_STORE_CREDENTIALS not set: snap built and kept as artifact only."
+            echo "Classic confinement also needs Snap Store review approval."
+          fi
