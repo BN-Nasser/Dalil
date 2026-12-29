@@ -81,3 +81,19 @@ Everything public is English only; Arabic lives in the app.
   deploy from Actions. Snap additionally needs the maintainer's
   Snapcraft credentials and Snap Store classic-confinement review;
   the name `dalil` is not yet registered in the store.
+
+## Completed 2026-12-29 (workflow scope granted)
+
+- All four workflow files are on `main`; Pages source switched to
+  GitHub Actions and the website + signed APT deployed from Actions
+  (verified live, English only, APT candidate 0.6.5-1, signature OK).
+- Tag pipeline green: Linux (.deb/AppImage/tarball), Windows
+  (installer `Dalil-0.6.5-x64-setup.exe` + portable zip, unsigned),
+  Snap built (`dalil_0.6.5_amd64.snap`, artifact + release asset).
+- Release `dalil-v0.6.5` carries all assets + SHA256SUMS.
+- Still open: Snap Store registration of the name `dalil` (page 404,
+  likely available), maintainer Snapcraft credentials as
+  `SNAPCRAFT_STORE_CREDENTIALS` secret, and Snap Store
+  classic-confinement review. Windows was built on CI, not yet run
+  as a user on a real Windows machine. The upstream CI workflow
+  currently fails only on `cargo fmt --check`.
