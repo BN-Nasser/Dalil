@@ -721,7 +721,11 @@ pub fn sidebar(s: &AppState, m: &SidebarView, appearance: theme::Appearance) -> 
         }
     }
 
-    root = root.child(list.scroll_bar_styled(p.scroll_bar_style()));
+    // Hidden at rest and while the pointer is elsewhere in the sidebar;
+    // shown while scrolling, and revealed when the pointer reaches the
+    // sidebar edge handle (marked `scroll_bar_hover` in the shell layout)
+    // so the thumb can be grabbed and dragged.
+    root = root.child(list.scroll_bar_styled(p.scroll_bar_style().hover_target()));
 
     // Bottom fixed panel: capacity bar + any bottom-docked sections or utilities.
     let mut bottom_children: Vec<El> = Vec::new();

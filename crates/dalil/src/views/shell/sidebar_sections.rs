@@ -1059,6 +1059,19 @@ pub(crate) fn apply_section_order(s: &mut AppState) {
     s.shell.sidebar.sections = ordered;
 }
 
+/// Display title for a configured section. The seeded Favorites section
+/// persists its name in whichever language was active on first launch, so a
+/// stored default name (in any shipped locale) always renders in the current
+/// language; a name the user chose themselves is shown as-is.
+fn section_title(id: &str, stored: String) -> String {
+    const DEFAULT_FAVORITES_NAMES: [&str; 3] = ["Favorites", "المفضلة", "Favoritos"];
+    if id == FAVORITES_SECTION_ID && DEFAULT_FAVORITES_NAMES.contains(&stored.trim()) {
+        t("nav.sidebar.favorites")
+    } else {
+        stored
+    }
+}
+
 /// Rebuild all pinned folder sections (including Favorites) and apply unified ordering,
 /// built-in icons, visibility, and colors.
 pub(crate) fn rebuild_sections(s: &mut AppState) {
@@ -1070,7 +1083,7 @@ pub(crate) fn rebuild_sections(s: &mut AppState) {
             apply_custom_icons(s, &mut rows);
             sidebar::SidebarSectionView {
                 id: view_id(&sec.id),
-                title: sec.name,
+                title: section_title(&sec.id, sec.name),
                 icon: sec.icon,
                 color: sec.color,
                 hidden: sec.hidden,
@@ -1653,6 +1666,25 @@ mod tests {
         ensure_defaults_and_rebuild(&mut s);
         assert!(section_name(&s, FAVORITES_SECTION_ID).is_none());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn stored_default_favorites_name_renders_in_current_language() {
+        // Seeded in Arabic on first launch, shown in English afterwards.
+        assert_eq!(
+            section_title(FAVORITES_SECTION_ID, "المفضلة".into()),
+            t("nav.sidebar.favorites")
+        );
+        assert_eq!(
+            section_title(FAVORITES_SECTION_ID, "Favoritos".into()),
+            t("nav.sidebar.favorites")
+        );
+        // A name the user chose is never translated away.
+        assert_eq!(
+            section_title(FAVORITES_SECTION_ID, "My picks".into()),
+            "My picks"
+        );
+        assert_eq!(section_title("s1", "المفضلة".into()), "المفضلة");
     }
 
     #[test]
