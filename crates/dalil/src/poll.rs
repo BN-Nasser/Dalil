@@ -1999,18 +1999,17 @@ mod tests {
     #[test]
     fn device_rows_carry_uuid_icon_key_and_source() {
         use std::path::PathBuf as PB;
-        let volume =
-            |mount: &str, uuid: Option<&str>, source: Option<&str>| dalil_core::Volume {
-                id: mount.to_owned(),
-                label: "USB".to_owned(),
-                mount_point: PB::from(mount),
-                fs_type: Some("vfat".to_owned()),
-                total_bytes: Some(100),
-                free_bytes: Some(40),
-                removable: true,
-                uuid: uuid.map(str::to_owned),
-                source: source.map(PB::from),
-            };
+        let volume = |mount: &str, uuid: Option<&str>, source: Option<&str>| dalil_core::Volume {
+            id: mount.to_owned(),
+            label: "USB".to_owned(),
+            mount_point: PB::from(mount),
+            fs_type: Some("vfat".to_owned()),
+            total_bytes: Some(100),
+            free_bytes: Some(40),
+            removable: true,
+            uuid: uuid.map(str::to_owned),
+            source: source.map(PB::from),
+        };
         let volumes = vec![
             volume("/run/media/me/USB", Some("AB12-CD34"), Some("/dev/sdb1")),
             volume("/run/media/me/TMP", None, None),

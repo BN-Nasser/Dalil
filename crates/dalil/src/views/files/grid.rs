@@ -835,7 +835,13 @@ pub fn view<S: FilesHost>(s: &S) -> El {
                 Phase::Down => {
                     let cols = grid_cols(d.w, cell);
                     let rtl = crate::i18n::current().is_rtl();
-                    let hit = tile_at(mirror_x(d.start_x, d.w, rtl), d.start_y, cols, (cell, cell), &groups);
+                    let hit = tile_at(
+                        mirror_x(d.start_x, d.w, rtl),
+                        d.start_y,
+                        cols,
+                        (cell, cell),
+                        &groups,
+                    );
                     let mods = d.press_mods();
                     let marquee = &mut s.files_mut().grid.marquee;
                     if hit.is_some() {
@@ -851,7 +857,12 @@ pub fn view<S: FilesHost>(s: &S) -> El {
                         if let Some(rect) = s.files().grid.marquee.rect() {
                             let additive = s.files().grid.marquee.is_additive();
                             let cols = grid_cols(d.w, cell);
-                            let hits = marquee_hits(mirror_rect(rect, d.w, crate::i18n::current().is_rtl()), cols, (cell, cell), &groups);
+                            let hits = marquee_hits(
+                                mirror_rect(rect, d.w, crate::i18n::current().is_rtl()),
+                                cols,
+                                (cell, cell),
+                                &groups,
+                            );
                             let paths: Vec<PathBuf> = hits
                                 .iter()
                                 .filter_map(|&i| s.entries().get(i).map(|e| e.path.clone()))
@@ -865,7 +876,12 @@ pub fn view<S: FilesHost>(s: &S) -> El {
                     let rect = s.files_mut().grid.marquee.finish();
                     if let Some(rect) = rect {
                         let cols = grid_cols(d.w, cell);
-                        let hits = marquee_hits(mirror_rect(rect, d.w, crate::i18n::current().is_rtl()), cols, (cell, cell), &groups);
+                        let hits = marquee_hits(
+                            mirror_rect(rect, d.w, crate::i18n::current().is_rtl()),
+                            cols,
+                            (cell, cell),
+                            &groups,
+                        );
                         let paths: Vec<PathBuf> = hits
                             .iter()
                             .filter_map(|&i| s.entries().get(i).map(|e| e.path.clone()))
@@ -1092,7 +1108,12 @@ fn grouped_overview_view<S: FilesHost>(s: &S) -> El {
                 let rect = s.files_mut().grid.marquee.finish();
                 if let Some(rect) = rect {
                     let cols = grid_cols(d.w, cell);
-                    let hits = marquee_hits(mirror_rect(rect, d.w, crate::i18n::current().is_rtl()), cols, (cell, cell), &folder_groups);
+                    let hits = marquee_hits(
+                        mirror_rect(rect, d.w, crate::i18n::current().is_rtl()),
+                        cols,
+                        (cell, cell),
+                        &folder_groups,
+                    );
                     let paths: Vec<PathBuf> = hits
                         .iter()
                         .filter_map(|&local_i| {
@@ -1742,10 +1763,19 @@ mod tests {
     #[test]
     fn rtl_marquee_mirrors_into_logical_space() {
         // 3 columns of 100px in a 320px pane; in RTL tile 0 is rightmost.
-        let groups = vec![GridGroup { start: 0, count: 3, dir: false }];
+        let groups = vec![GridGroup {
+            start: 0,
+            count: 3,
+            dir: false,
+        }];
         let width = 320.0;
         // Band over the rightmost tile (physical x 208..308, below header).
-        let band = MarqueeRect { x: 220.0, y: SECTION_HEADER_H + 4.0, w: 80.0, h: 100.0 };
+        let band = MarqueeRect {
+            x: 220.0,
+            y: SECTION_HEADER_H + 4.0,
+            w: 80.0,
+            h: 100.0,
+        };
         assert_eq!(
             marquee_hits(mirror_rect(band, width, true), 3, (100.0, 100.0), &groups),
             vec![0],

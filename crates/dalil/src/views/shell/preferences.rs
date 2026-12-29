@@ -220,12 +220,24 @@ pub fn settle(s: &mut AppState) -> bool {
     true
 }
 
+fn pick_sidebar_icon_style(s: &mut AppState, index: usize) {
+    let style = dalil_core::config::sidebar::SidebarIconStyle::ALL
+        .get(index)
+        .copied()
+        .unwrap_or_default();
+    if let Some(Panel::Settings { config: d, .. }) = &mut s.shell.overlays.preferences {
+        d.sidebar.icon_style = style;
+    }
+    // Applies immediately and is saved right away, not only on Save.
+    super::sidebar_sections::set_icon_style(s, style);
+}
+
 fn pick_language(s: &mut AppState, index: usize) {
     if let Some(Panel::Settings { config: d, .. }) = &mut s.shell.overlays.preferences {
         d.general.language = match index {
-            1 => Language::En,
+            1 => Language::Ar,
             2 => Language::Es,
-            _ => Language::Ar,
+            _ => Language::En,
         };
     }
 }
@@ -330,6 +342,28 @@ fn pick_backdrop_image(s: &mut AppState, tx: &mut Tx) {
             if let Some(Panel::Settings { config: d, .. }) = &mut s.shell.overlays.preferences {
                 d.appearance.background_image = Some(path.to_string_lossy().into_owned());
             }
+        }
+        Ok(None) => {}
+        Err(error) => s.push_toast(ToastLevel::Error, error.to_string()),
+    });
+}
+
+fn pick_backdrop_folder(s: &mut AppState, tx: &mut Tx) {
+    let options = rune::FileDialogOptions {
+        title: t("settings.backdrop.folder"),
+        directory: s.home.clone(),
+        ..Default::default()
+    };
+    tx.open_folder(options, |s: &mut AppState, result, _tx| match result {
+        Ok(Some(path)) => {
+            let images = crate::backdrops::folder_images(&path.to_string_lossy());
+            if let Some(Panel::Settings { config: d, .. }) = &mut s.shell.overlays.preferences {
+                d.appearance.backdrop_folder = Some(path.to_string_lossy().into_owned());
+                if let Some(first) = images.first() {
+                    d.appearance.background_image = Some(first.to_string_lossy().into_owned());
+                }
+            }
+            crate::poll::apply_theme(s);
         }
         Ok(None) => {}
         Err(error) => s.push_toast(ToastLevel::Error, error.to_string()),
@@ -511,6 +545,60 @@ fn updates_group(
         .child(hint("settings.updates.immediate"))
 }
 
+/// Vivid preset colors offered beside every color wheel: one press picks
+/// the color, the wheel and hex field keep working for anything else.
+pub(super) const COLOR_PRESETS: [(&str, &str); 12] = [
+    ("Red", "#EF4444"),
+    ("Orange", "#F97316"),
+    ("Amber", "#F59E0B"),
+    ("Gold", "#EAB308"),
+    ("Lime", "#84CC16"),
+    ("Green", "#22C55E"),
+    ("Teal", "#14B8A6"),
+    ("Cyan", "#06B6D4"),
+    ("Blue", "#3B82F6"),
+    ("Violet", "#8B5CF6"),
+    ("Magenta", "#D946EF"),
+    ("Pink", "#EC4899"),
+];
+
+fn preset_swatches(
+    key_prefix: &'static str,
+    current: Option<theme::Color>,
+    p: &theme::Palette,
+    on_pick: impl Fn(&mut AppState, theme::Color) + Copy + 'static,
+) -> El {
+    let mut row = row()
+        .key(format!("{key_prefix}/presets"))
+        .gap(6.0)
+        .center_y();
+    for (name, hex) in COLOR_PRESETS {
+        let color = theme::Color::from_hex(hex);
+        let selected = current == Some(color);
+        row = row.child(
+            el().key(format!("{key_prefix}/preset-{name}"))
+                .size(22.0, 22.0)
+                .radius(theme::RADIUS_PILL)
+                .fill(color.ink())
+                .border(
+                    if selected { 2.5 } else { 1.0 },
+                    if selected {
+                        p.text_primary.ink()
+                    } else {
+                        p.border_strong.ink()
+                    },
+                )
+                .focusable(true)
+                .role("button")
+                .label(name)
+                .help(name)
+                .cursor(rune::Cursor::Pointer)
+                .on_press(move |s: &mut AppState, _: &mut Tx| on_pick(s, color)),
+        );
+    }
+    row
+}
+
 #[allow(clippy::too_many_arguments)]
 fn color_wheel_card(
     key_prefix: &'static str,
@@ -609,7 +697,8 @@ fn color_wheel_card(
         .gap(8.0)
         .grow(1.0)
         .child(txt(title, TYPE_BODY_MEDIUM, p.text_primary.ink()))
-        .child(input_row);
+        .child(input_row)
+        .child(preset_swatches(key_prefix, current, p, on_pick));
 
     row()
         .w_full()
@@ -719,7 +808,8 @@ pub(super) fn color_wheel_card_opt(
         .gap(8.0)
         .grow(1.0)
         .child(txt(title, TYPE_BODY_MEDIUM, p.text_primary.ink()))
-        .child(input_row);
+        .child(input_row)
+        .child(preset_swatches(key_prefix, current, p, on_pick));
 
     row()
         .w_full()
@@ -869,14 +959,14 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                 SettingsTab::General => {
                     let lang_label = t("settings.language");
                     let lang_index = match c.general.language {
-                        Language::Ar => 0,
-                        Language::En => 1,
+                        Language::En => 0,
+                        Language::Ar => 1,
                         Language::Es => 2,
                     };
                     let lang_select = form.select(
                         "settings-language",
                         &lang_label,
-                        &["العربية (RTL)", "English", "Español"],
+                        &["English", "العربية (RTL)", "Español"],
                         lang_index,
                         pick_language,
                     );
@@ -891,12 +981,34 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                         theme_index(c.appearance.theme),
                         pick_theme_choice,
                     );
+                    let icon_style_label = t("settings.sidebar_icon_style");
+                    let icon_style_labels: Vec<String> =
+                        dalil_core::config::sidebar::SidebarIconStyle::ALL
+                            .iter()
+                            .map(|style| t(&format!("sidebar.icon_style.{}", style.name())))
+                            .collect();
+                    let icon_style_index = dalil_core::config::sidebar::SidebarIconStyle::ALL
+                        .iter()
+                        .position(|style| *style == c.sidebar.icon_style)
+                        .unwrap_or(0);
+                    let icon_style_select = form.select(
+                        "settings-sidebar-icon-style",
+                        &icon_style_label,
+                        &icon_style_labels
+                            .iter()
+                            .map(String::as_str)
+                            .collect::<Vec<_>>(),
+                        icon_style_index,
+                        pick_sidebar_icon_style,
+                    );
                     look.group(&section_title)
                         .key("preferences/general")
                         .py(4.)
                         .child(look.row(&lang_label, lang_select))
                         .child(rune_settings::divider(look.border))
                         .child(look.row(&theme_title, theme_select))
+                        .child(rune_settings::divider(look.border))
+                        .child(look.row(&icon_style_label, icon_style_select))
                         .child(rune_settings::divider(look.border))
                         .child(super::dalil_hard::default_manager_settings(s, look))
                 }
@@ -1093,41 +1205,38 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                     let glass = c.appearance.glass;
                     let glass_title = t("settings.colors.glass");
                     let glass_percent = format!("{glass}%");
-                    let glass_slider =
-                        rune_kit::Slider::new("settings.glass", f32::from(glass))
-                            .range(0.0..=100.0)
-                            .step(1.0)
-                            .label(glass_title.clone())
-                            .hide_label()
-                            .value_text(glass_percent.clone())
-                            .on_change_tx(|s: &mut AppState, value, done, tx| {
-                                if let Some(Panel::Settings { config: d, .. }) =
-                                    &mut s.shell.overlays.preferences
-                                {
-                                    d.appearance.glass = value.round() as u8;
-                                }
-                                s.opacity_dragging = !done;
-                                s.sync_window_transparency();
-                                tx.request_poll();
-                            })
-                            .build(&kit);
-                    let glass_controls = row()
-                        .gap(10.0)
-                        .center_y()
-                        .child(glass_slider)
-                        .child(
+                    let glass_slider = rune_kit::Slider::new("settings.glass", f32::from(glass))
+                        .range(0.0..=100.0)
+                        .step(1.0)
+                        .label(glass_title.clone())
+                        .hide_label()
+                        .value_text(glass_percent.clone())
+                        .on_change_tx(|s: &mut AppState, value, done, tx| {
+                            if let Some(Panel::Settings { config: d, .. }) =
+                                &mut s.shell.overlays.preferences
+                            {
+                                d.appearance.glass = value.round() as u8;
+                            }
+                            s.opacity_dragging = !done;
+                            s.sync_window_transparency();
+                            tx.request_poll();
+                        })
+                        .build(&kit);
+                    let glass_controls =
+                        row().gap(10.0).center_y().child(glass_slider).child(
                             txt(glass_percent, TYPE_SMALL, p.text_secondary.ink()).min_w(36.0),
                         );
 
                     // All-folders color presets (per-folder via context menu).
                     let folder_title = t("settings.colors.folder_color");
-                    let preset_names: Vec<String> = std::iter::once(t("settings.colors.folder_gold"))
-                        .chain(
-                            dalil_core::easy::FOLDER_COLOR_PRESETS
-                                .iter()
-                                .map(|(name, _)| (*name).to_owned()),
-                        )
-                        .collect();
+                    let preset_names: Vec<String> =
+                        std::iter::once(t("settings.colors.folder_gold"))
+                            .chain(
+                                dalil_core::easy::FOLDER_COLOR_PRESETS
+                                    .iter()
+                                    .map(|(name, _)| (*name).to_owned()),
+                            )
+                            .collect();
                     let folder_index = match &c.appearance.folder_color {
                         None => 0,
                         Some(hex) => dalil_core::easy::FOLDER_COLOR_PRESETS
@@ -1157,11 +1266,10 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
 
                     // Folder icon library: embedded styles, live preview strip.
                     let style_title = t("settings.folder_icon.title");
-                    let style_names: Vec<String> =
-                        dalil_core::config::FolderIconStyle::ALL
-                            .iter()
-                            .map(|style| t(&format!("settings.folder_icon.{}", style.name())))
-                            .collect();
+                    let style_names: Vec<String> = dalil_core::config::FolderIconStyle::ALL
+                        .iter()
+                        .map(|style| t(&format!("settings.folder_icon.{}", style.name())))
+                        .collect();
                     let style_index = dalil_core::config::FolderIconStyle::ALL
                         .iter()
                         .position(|style| *style == c.appearance.folder_icon_style)
@@ -1186,49 +1294,225 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                         .as_deref()
                         .and_then(theme::Color::parse_hex)
                         .unwrap_or(p.accent);
-                    let mut preview_strip = row().gap(6.0).center_y();
-                    for style in dalil_core::config::FolderIconStyle::ALL {
-                        let selected = *style == c.appearance.folder_icon_style;
-                        let mut cell = col()
-                            .size(44.0, 44.0)
-                            .center()
-                            .radius(theme::RADIUS_MD)
-                            .child(crate::views::glyph(
-                                crate::views::files::folder_style_icon(*style),
-                                34.0,
-                                preview_color.ink(),
-                            ));
-                        if selected {
-                            cell = cell
-                                .fill(p.accent_muted.ink())
-                                .border(1.5, p.accent.ink());
+                    // Two wrapped rows of six: every style fully visible,
+                    // nothing clipped at the edge, each cell pressable.
+                    let mut preview_strip = col().w_full().gap(6.0).center();
+                    for chunk in dalil_core::config::FolderIconStyle::ALL.chunks(6) {
+                        let mut strip_row = row().gap(6.0).center_y();
+                        for style in chunk {
+                            let selected = *style == c.appearance.folder_icon_style;
+                            let picked = *style;
+                            let mut cell = col()
+                                .key(format!("settings-folder-icon-{}", style.name()))
+                                .size(44.0, 44.0)
+                                .center()
+                                .radius(theme::RADIUS_MD)
+                                .focusable(true)
+                                .role("button")
+                                .label(t(&format!("settings.folder_icon.{}", style.name())))
+                                .cursor(rune::Cursor::Pointer)
+                                .hover_fill(p.surface_hover.ink())
+                                .on_press(move |s: &mut AppState| {
+                                    if let Some(Panel::Settings { config: d, .. }) =
+                                        &mut s.shell.overlays.preferences
+                                    {
+                                        d.appearance.folder_icon_style = picked;
+                                    }
+                                })
+                                .child(crate::views::glyph(
+                                    crate::views::files::folder_style_icon(*style),
+                                    34.0,
+                                    preview_color.ink(),
+                                ));
+                            if selected {
+                                cell = cell.fill(p.accent_muted.ink()).border(1.5, p.accent.ink());
+                            }
+                            if c.appearance.folder_crescent {
+                                cell = cell.child(
+                                    crate::views::glyph(
+                                        &crate::views::icons::CRESCENT_BADGE,
+                                        14.0,
+                                        theme::Color::from_hex("#F3B953").ink(),
+                                    )
+                                    .pin(
+                                        None,
+                                        None,
+                                        Some(2.0),
+                                        Some(2.0),
+                                    ),
+                                );
+                            }
+                            strip_row = strip_row.child(cell);
                         }
-                        if c.appearance.folder_crescent {
-                            cell = cell.child(
-                                crate::views::glyph(
-                                    &crate::views::icons::CRESCENT_BADGE,
-                                    14.0,
-                                    theme::Color::from_hex("#F3B953").ink(),
-                                )
-                                .pin(None, None, Some(2.0), Some(2.0)),
-                            );
-                        }
-                        preview_strip = preview_strip.child(cell);
+                        preview_strip = preview_strip.child(strip_row);
                     }
                     let crescent_title = t("settings.folder_crescent");
-                    let crescent_toggle = rune_settings::toggle(
-                        &crescent_title,
-                        c.appearance.folder_crescent,
-                        look,
-                    )
-                    .key("settings.folder_crescent")
-                    .on_press(|s: &mut AppState| {
-                        if let Some(Panel::Settings { config: d, .. }) =
-                            &mut s.shell.overlays.preferences
-                        {
-                            d.appearance.folder_crescent = !d.appearance.folder_crescent;
+                    let crescent_toggle =
+                        rune_settings::toggle(&crescent_title, c.appearance.folder_crescent, look)
+                            .key("settings.folder_crescent")
+                            .on_press(|s: &mut AppState| {
+                                if let Some(Panel::Settings { config: d, .. }) =
+                                    &mut s.shell.overlays.preferences
+                                {
+                                    d.appearance.folder_crescent = !d.appearance.folder_crescent;
+                                }
+                            });
+
+                    // Built-in premium dark backdrop library for the file
+                    // area: thumbnails, Darkness slider, optional rotation.
+                    let backdrop_title = t("settings.backdrop.title");
+                    let mut backdrop_grid = col().w_full().gap(8.0).center();
+                    let backdrop_ids: Vec<Option<&'static str>> = std::iter::once(None)
+                        .chain(crate::backdrops::BACKDROPS.iter().map(|b| Some(b.id)))
+                        .collect();
+                    for chunk in backdrop_ids.chunks(4) {
+                        let mut grid_row = row().gap(8.0).center_y();
+                        for id in chunk {
+                            let selected = match id {
+                                None => c.appearance.backdrop == "none",
+                                Some(id) => c.appearance.backdrop == *id,
+                            };
+                            let name = match id {
+                                None => t("settings.backdrop.none"),
+                                Some(id) => t(&format!("settings.backdrop.{id}")),
+                            };
+                            let picked = id.map(str::to_owned);
+                            let mut cell = col()
+                                .key(format!("settings-backdrop-{}", id.unwrap_or("none")))
+                                .w(104.0)
+                                .gap(4.0)
+                                .center()
+                                .radius(theme::RADIUS_MD)
+                                .py(6.0)
+                                .focusable(true)
+                                .role("button")
+                                .label(name.clone())
+                                .cursor(rune::Cursor::Pointer)
+                                .hover_fill(p.surface_hover.ink())
+                                .on_press(move |s: &mut AppState| {
+                                    if let Some(Panel::Settings { config: d, .. }) =
+                                        &mut s.shell.overlays.preferences
+                                    {
+                                        d.appearance.backdrop =
+                                            picked.clone().unwrap_or_else(|| "none".to_owned());
+                                        d.appearance.background_image = None;
+                                    }
+                                    crate::poll::apply_theme(s);
+                                });
+                            cell = match id.and_then(crate::backdrops::thumb) {
+                                Some(pixels) => cell.child(
+                                    el().size(92.0, 58.0)
+                                        .radius(6.0)
+                                        .pixels_fit(pixels, rune::SurfaceFit::Fill),
+                                ),
+                                None => cell.child(
+                                    el().size(92.0, 58.0)
+                                        .radius(6.0)
+                                        .fill(p.surface_inset.ink())
+                                        .border(1.0, p.border.ink()),
+                                ),
+                            };
+                            cell = cell
+                                .child(txt(name, TYPE_MICRO, p.text_secondary.ink()).truncate());
+                            if selected {
+                                cell = cell.fill(p.accent_muted.ink()).border(1.5, p.accent.ink());
+                            }
+                            grid_row = grid_row.child(cell);
                         }
-                    });
+                        backdrop_grid = backdrop_grid.child(grid_row);
+                    }
+                    let darkness = c.appearance.backdrop_darkness;
+                    let darkness_title = t("settings.backdrop.darkness");
+                    let darkness_percent = format!("{darkness}%");
+                    let darkness_slider =
+                        rune_kit::Slider::new("settings.backdrop_darkness", f32::from(darkness))
+                            .range(0.0..=100.0)
+                            .step(1.0)
+                            .label(darkness_title.clone())
+                            .hide_label()
+                            .value_text(darkness_percent.clone())
+                            .on_change_tx(|s: &mut AppState, value, _done, tx| {
+                                if let Some(Panel::Settings { config: d, .. }) =
+                                    &mut s.shell.overlays.preferences
+                                {
+                                    d.appearance.backdrop_darkness = value.round() as u8;
+                                }
+                                tx.request_poll();
+                            })
+                            .build(&kit);
+                    let darkness_controls =
+                        row().gap(10.0).center_y().child(darkness_slider).child(
+                            txt(darkness_percent, TYPE_SMALL, p.text_secondary.ink()).min_w(36.0),
+                        );
+                    let rotate_title = t("settings.backdrop.rotate");
+                    let rotate_options = [0u32, 5, 15, 30, 60];
+                    let rotate_labels: Vec<String> = rotate_options
+                        .iter()
+                        .map(|m| {
+                            if *m == 0 {
+                                t("settings.backdrop.rotate_off")
+                            } else {
+                                t_args(
+                                    "settings.backdrop.rotate_every",
+                                    &[("minutes", m.to_string())],
+                                )
+                            }
+                        })
+                        .collect();
+                    let rotate_index = rotate_options
+                        .iter()
+                        .position(|m| *m == c.appearance.backdrop_rotate_minutes)
+                        .unwrap_or(0);
+                    let rotate_select = form.select(
+                        "settings-backdrop-rotate",
+                        &rotate_title,
+                        &rotate_labels.iter().map(String::as_str).collect::<Vec<_>>(),
+                        rotate_index,
+                        |s, i| {
+                            if let Some(Panel::Settings { config: d, .. }) =
+                                &mut s.shell.overlays.preferences
+                            {
+                                d.appearance.backdrop_rotate_minutes =
+                                    [0u32, 5, 15, 30, 60][i.min(4)];
+                            }
+                        },
+                    );
+
+                    let folder_label = c
+                        .appearance
+                        .backdrop_folder
+                        .clone()
+                        .unwrap_or_else(|| t("settings.colors.none"));
+                    let mut backdrop_folder_controls = row()
+                        .gap(10.0)
+                        .center_y()
+                        .child(
+                            txt(folder_label, TYPE_SMALL, p.text_secondary.ink())
+                                .max_w(220.0)
+                                .truncate(),
+                        )
+                        .child(
+                            look.button(&t("settings.backdrop.folder_choose"), false)
+                                .h(28.0)
+                                .key("settings.backdrop.folder_choose")
+                                .on_press(pick_backdrop_folder),
+                        );
+                    if c.appearance.backdrop_folder.is_some() {
+                        backdrop_folder_controls = backdrop_folder_controls.child(
+                            look.button(&t("settings.colors.clear"), false)
+                                .h(28.0)
+                                .key("settings.backdrop.folder_clear")
+                                .on_press(|s: &mut AppState| {
+                                    if let Some(Panel::Settings { config: d, .. }) =
+                                        &mut s.shell.overlays.preferences
+                                    {
+                                        d.appearance.backdrop_folder = None;
+                                        d.appearance.background_image = None;
+                                    }
+                                    crate::poll::apply_theme(s);
+                                }),
+                        );
+                    }
 
                     col()
                         .key("preferences/colors")
@@ -1257,6 +1541,34 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                                 .child(look.row(&crescent_title, crescent_toggle)),
                         )
                         .child(
+                            look.group(&backdrop_title)
+                                .py(4.)
+                                .child(backdrop_grid)
+                                .child(rune_settings::divider(look.border))
+                                .child(look.row(&darkness_title, darkness_controls))
+                                .child(rune_settings::divider(look.border))
+                                .child(look.row(&rotate_title, rotate_select))
+                                .child(rune_settings::divider(look.border))
+                                .child(
+                                    look.row(
+                                        &t("settings.backdrop.folder"),
+                                        backdrop_folder_controls,
+                                    ),
+                                )
+                                .child(rune_settings::divider(look.border))
+                                .child(
+                                    look.row(
+                                        &t("settings.backdrop.download"),
+                                        look.button(&t("settings.backdrop.download_button"), false)
+                                            .h(28.0)
+                                            .key("settings.backdrop.download")
+                                            .on_press(|s: &mut AppState| {
+                                                s.download_more_backdrops()
+                                            }),
+                                    ),
+                                ),
+                        )
+                        .child(
                             look.group(&t("settings.colors.title"))
                                 .py(4.)
                                 .child(accent_wheel)
@@ -1281,8 +1593,7 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                             if let Some(Panel::Settings { config: d, .. }) =
                                 &mut s.shell.overlays.preferences
                             {
-                                d.appearance.folder_sizes =
-                                    dalil_core::config::FolderSizes::ALL[i];
+                                d.appearance.folder_sizes = dalil_core::config::FolderSizes::ALL[i];
                             }
                         },
                     );

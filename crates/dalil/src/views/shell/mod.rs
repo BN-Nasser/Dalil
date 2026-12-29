@@ -297,12 +297,39 @@ pub struct MenuItemView {
     pub separator: bool,
     /// Free-form argument (desktop id for Open with, tab id for tab menus).
     pub arg: Option<String>,
+    /// Submenu entries; hovering (or pressing) this row opens them in place
+    /// of the top-level list, with a back row on top. Empty = plain entry.
+    pub children: Vec<MenuItemView>,
 }
 
 impl MenuView {
     /// Whether the rows need room for a check mark.
     pub(super) fn has_checks(&self) -> bool {
-        self.items.iter().any(|item| item.checked)
+        self.displayed_items().iter().any(|item| item.checked)
+    }
+
+    /// The parent row whose submenu is open, if any.
+    pub(super) fn open_parent(&self) -> Option<&MenuItemView> {
+        let key = self.open_submenu.as_deref()?;
+        self.items
+            .iter()
+            .find(|item| item.key == key && !item.children.is_empty())
+    }
+
+    /// Rows currently shown: the open submenu's children (with a back row
+    /// first), or the top-level items.
+    pub(super) fn displayed_items(&self) -> Vec<MenuItemView> {
+        match self.open_parent() {
+            Some(parent) => {
+                let mut rows = vec![MenuItemView::new(
+                    "__submenu-back",
+                    format!("\u{2039} {}", parent.label),
+                )];
+                rows.extend(parent.children.iter().cloned());
+                rows
+            }
+            None => self.items.clone(),
+        }
     }
 }
 
@@ -335,6 +362,12 @@ impl MenuItemView {
         self
     }
 
+    /// The same item as a submenu parent holding `children`.
+    pub fn submenu(mut self, children: Vec<MenuItemView>) -> Self {
+        self.children = children;
+        self
+    }
+
     /// A non-interactive separator between menu groups.
     pub fn separator() -> Self {
         Self {
@@ -352,6 +385,8 @@ pub struct MenuView {
     pub title: Option<String>,
     /// Items in order.
     pub items: Vec<MenuItemView>,
+    /// Key of the submenu parent currently open, if any.
+    pub open_submenu: Option<String>,
 }
 
 /// A modal dialog.
@@ -792,6 +827,7 @@ impl ShellView {
         v.overlays = OverlayView {
             menu: Some(MenuView {
                 title: None,
+                open_submenu: None,
                 items: vec![
                     MenuItemView {
                         shortcut: Some("Enter".into()),
@@ -825,11 +861,11 @@ impl ShellView {
 /// The user's home directory, from the platform environment variable.
 pub(crate) mod bookmarks;
 pub(crate) mod cascade;
+pub mod clean;
+mod command_bar;
 pub(crate) mod dalil_easy;
 pub(crate) mod dalil_hard;
 pub(crate) mod dalil_medium;
-pub mod clean;
-mod command_bar;
 pub(crate) mod devices;
 mod drawer;
 pub mod floating_menu;
@@ -1142,6 +1178,64 @@ mod tests {
                 Some("toolbar/search"),
                 "Ctrl+F focuses the search entry"
             );
+        });
+    }
+
+    #[test]
+    fn backspace_goes_to_the_parent_folder_but_not_while_typing() {
+        on_big_stack(|| {
+            let (state, pane, root) = state_with_files();
+            let mut rt = runtime_with(state);
+            press(&mut rt, Key::Backspace, rune::Mods::NONE);
+            assert_eq!(
+                rt.state.pane(pane).map(|p| p.nav.current.clone()),
+                root.parent().map(Path::to_path_buf),
+                "Backspace opens the parent folder"
+            );
+            // While the search field owns the keyboard, Backspace edits text.
+            let before = rt.state.pane(pane).map(|p| p.nav.current.clone());
+            rt.update(|_, tx| tx.focus("toolbar/search", true));
+            let _ = rt.frame(0.0);
+            press(&mut rt, Key::Backspace, rune::Mods::NONE);
+            assert_eq!(
+                rt.state.pane(pane).map(|p| p.nav.current.clone()),
+                before,
+                "Backspace in search must not navigate"
+            );
+        });
+    }
+
+    #[test]
+    fn context_menu_groups_long_lists_into_submenus() {
+        on_big_stack(|| {
+            let (mut state, _pane, root) = state_with_files();
+            // List and select one folder so folder color/icon groups appear.
+            let dir = root.join("folder");
+            let mut folder = entry(7, dir.clone());
+            folder.kind = dalil_core::EntryKind::Dir;
+            let files = state.files.values_mut().next().unwrap();
+            files.change_directory(root.clone(), vec![folder]);
+            files.files_mut().selection.select_only(&dir);
+            let menu = keys::context_menu_model(&state);
+            for parent in ["folder-color", "folder-icon"] {
+                let item = menu
+                    .items
+                    .iter()
+                    .find(|i| i.key == parent)
+                    .unwrap_or_else(|| panic!("{parent} submenu present"));
+                assert!(item.children.len() > 5, "{parent} holds its choices");
+            }
+            assert!(
+                !menu.items.iter().any(
+                    |i| i.key.starts_with("folder-color-") || i.key.starts_with("folder-icon-")
+                ),
+                "no flat folder color/icon rows at the top level"
+            );
+            let mut menu = menu;
+            menu.open_submenu = Some("folder-color".into());
+            let shown = menu.displayed_items();
+            assert_eq!(shown[0].key, "__submenu-back");
+            assert!(shown.len() > 2);
         });
     }
 
@@ -2106,7 +2200,13 @@ mod tests {
     /// pane active and `hello.txt` selected in it.
     fn two_pane_state(
         temp: &std::path::Path,
-    ) -> (AppState, dalil_core::PaneId, dalil_core::PaneId, PathBuf, PathBuf) {
+    ) -> (
+        AppState,
+        dalil_core::PaneId,
+        dalil_core::PaneId,
+        PathBuf,
+        PathBuf,
+    ) {
         use dalil_core::{Config, CoreHandle, SplitAxis, ViewMode};
         use std::sync::Arc;
         let dir_a = temp.join("left");
@@ -2250,7 +2350,9 @@ mod tests {
         on_big_stack(|| {
             let (state, _pane, root) = state_with_files();
             let mut rt = runtime_with(state);
-            rt.state.workspace.open_tab(&root, dalil_core::ViewMode::Grid);
+            rt.state
+                .workspace
+                .open_tab(&root, dalil_core::ViewMode::Grid);
             rt.state.sync_shell();
             assert_eq!(rt.state.workspace.tab_count(), 2);
             let second = rt.state.workspace.tabs()[1].id.0.to_string();
@@ -2709,14 +2811,28 @@ mod tests {
         assert!(section.rows.is_empty());
     }
     fn menu_keys(menu: &MenuView) -> Vec<&str> {
-        menu.items.iter().map(|item| item.key.as_str()).collect()
+        fn walk<'a>(items: &'a [MenuItemView], out: &mut Vec<&'a str>) {
+            for item in items {
+                out.push(item.key.as_str());
+                walk(&item.children, out);
+            }
+        }
+        let mut out = Vec::new();
+        walk(&menu.items, &mut out);
+        out
     }
 
     fn menu_item<'a>(menu: &'a MenuView, key: &str) -> &'a MenuItemView {
-        menu.items
-            .iter()
-            .find(|item| item.key == key)
-            .unwrap_or_else(|| panic!("menu item {key} present"))
+        fn find<'a>(items: &'a [MenuItemView], key: &str) -> Option<&'a MenuItemView> {
+            items.iter().find_map(|item| {
+                if item.key == key {
+                    Some(item)
+                } else {
+                    find(&item.children, key)
+                }
+            })
+        }
+        find(&menu.items, key).unwrap_or_else(|| panic!("menu item {key} present"))
     }
 
     /// Runtime with one long danger item open near a corner (1180x760 window).
@@ -2725,6 +2841,7 @@ mod tests {
         let _ = pane;
         state.shell.overlays.menu = Some(MenuView {
             title: None,
+            open_submenu: None,
             items: vec![MenuItemView {
                 shortcut: Some("Shift+Del".to_owned()),
                 danger: true,
@@ -4019,9 +4136,7 @@ mod tests {
                 home: Some(root.clone()),
                 ..AppState::default()
             };
-            state
-                .workspace
-                .open_tab(&dir1, dalil_core::ViewMode::List);
+            state.workspace.open_tab(&dir1, dalil_core::ViewMode::List);
             state.workspace.apply_preset_active(
                 dalil_core::session::LayoutPreset::DualVertical,
                 &dir1,
@@ -4368,8 +4483,7 @@ mod tests {
                     files.change_directory(dir.clone(), listing);
                     files.set_mode(mode);
                     state.files.insert(second, files);
-                    state.pane_mut(second).unwrap().dir.state =
-                        dalil_core::ListingState::Complete;
+                    state.pane_mut(second).unwrap().dir.state = dalil_core::ListingState::Complete;
                     keys::activate_pane(&mut state, first.0);
                     state.sync_shell();
                     let mut rt = runtime_with(state);
@@ -4558,10 +4672,7 @@ mod tests {
     #[test]
     fn a_drag_from_the_empty_part_of_a_row_selects_the_rows_under_the_band() {
         on_big_stack(|| {
-            for mode in [
-                dalil_core::ViewMode::List,
-                dalil_core::ViewMode::Details,
-            ] {
+            for mode in [dalil_core::ViewMode::List, dalil_core::ViewMode::Details] {
                 let tree = TempTree::new("row-marquee");
                 let (mut rt, dir) = full_rows(&tree, mode);
                 let path = |i: u32| dir.join(format!("f{i:03}.txt"));
@@ -4614,10 +4725,7 @@ mod tests {
     #[test]
     fn clicks_and_name_drags_still_work_on_the_whole_row() {
         on_big_stack(|| {
-            for mode in [
-                dalil_core::ViewMode::List,
-                dalil_core::ViewMode::Details,
-            ] {
+            for mode in [dalil_core::ViewMode::List, dalil_core::ViewMode::Details] {
                 let tree = TempTree::new("row-clicks");
                 let (mut rt, dir) = full_rows(&tree, mode);
                 let path = |i: u32| dir.join(format!("f{i:03}.txt"));
@@ -4951,10 +5059,7 @@ mod tests {
             }
             assert_eq!(rt.state.active_pane_id(), Some(second));
             assert_eq!(rt.state.selection_in_order(), [dirs[1].join("p001.png")]);
-            assert_eq!(
-                rt.state.files[&first].mode(),
-                dalil_core::ViewMode::Photos
-            );
+            assert_eq!(rt.state.files[&first].mode(), dalil_core::ViewMode::Photos);
             let after = rt
                 .presented(&key(0, 119))
                 .expect("the wall stays mounted")

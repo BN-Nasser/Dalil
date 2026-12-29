@@ -11,6 +11,8 @@ path = "src/main.rs"
 
 [features]
 hot = ["rune/hot"]
+# Headless scene screenshots (--snap/--scene); never in release builds.
+devtools = ["rune/devtools", "rune/headless"]
 
 [dependencies]
 rune-settings = { path = "../../vendor/rune-settings" }
@@ -52,6 +54,9 @@ toml.workspace = true
 # logging
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+image.workspace = true
+ureq.workspace = true
 
 # formatting / mime
 human_bytes.workspace = true

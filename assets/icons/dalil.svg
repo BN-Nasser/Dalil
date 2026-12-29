@@ -9,9 +9,12 @@
       <stop offset="1" stop-color="#fab387"/>
     </linearGradient>
   </defs>
+  <!-- Artwork scaled to fill the canvas (dock presence matches system icons). -->
+  <g transform="translate(64 64) scale(1.2) translate(-64 -64)">
   <path d="M14 38a8 8 0 0 1 8-8h28l10 13h46a8 8 0 0 1 8 8v51a8 8 0 0 1-8 8H22a8 8 0 0 1-8-8z" fill="url(#folder)"/>
   <path d="M14 52h100v50a8 8 0 0 1-8 8H22a8 8 0 0 1-8-8z" fill="#313244"/>
   <circle cx="64" cy="79" r="22" fill="url(#moon)"/>
   <circle cx="74" cy="71" r="18" fill="#313244"/>
   <circle cx="88" cy="62" r="3" fill="#f9e2af"/>
+  </g>
 </svg>

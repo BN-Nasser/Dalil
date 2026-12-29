@@ -17,11 +17,11 @@ pub mod desktop;
 pub mod easy;
 pub mod events;
 pub mod folder_sizes;
+pub mod fs;
+pub mod fsops;
 pub mod hard;
 #[cfg(target_os = "linux")]
 pub mod hard_service;
-pub mod fs;
-pub mod fsops;
 pub mod ids;
 pub mod kdeconnect;
 pub mod medium;

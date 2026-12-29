@@ -177,6 +177,7 @@ const SIDEBAR_OPTIONAL_KEYS: &[&str] = &[
     "hidden_devices",
     "show_hidden_devices",
     "density",
+    "icon_style",
     "show_dividers",
 ];
 
@@ -345,7 +346,7 @@ keep = \"me\"
         let saved: Table = fs::read_to_string(file.path()).unwrap().parse().unwrap();
         assert_eq!(
             lookup(&saved, &["general", "language"]).and_then(Value::as_str),
-            Some("ar")
+            Some("en")
         );
     }
 

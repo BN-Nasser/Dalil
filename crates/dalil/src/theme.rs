@@ -317,6 +317,9 @@ pub struct ThemeCustom {
     /// backdrop with the accent, opacity fades the whole window backdrop.
     /// Real backdrop blur is a compositor decision, not the app's.
     pub glass: u8,
+    /// Base color of the built-in dark backdrop: the file area goes
+    /// near-black and the sidebar a distinct gray, in every theme.
+    pub file_area: Option<Color>,
 }
 
 impl Default for ThemeCustom {
@@ -327,6 +330,7 @@ impl Default for ThemeCustom {
             has_background_image: false,
             opacity: 100,
             glass: 100,
+            file_area: None,
         }
     }
 }
@@ -379,6 +383,7 @@ static ACTIVE_CUSTOM: std::sync::RwLock<ThemeCustom> = std::sync::RwLock::new(Th
     has_background_image: false,
     opacity: 100,
     glass: 100,
+    file_area: None,
 });
 
 /// Updates the active color customization read by [`Appearance::palette`].
@@ -479,6 +484,37 @@ impl Palette {
             let alpha = (custom.glass_alpha() * 255.0).round() as u8;
             self.surface_overlay = self.surface_overlay.with_alpha(alpha);
             self.tooltip_bg = self.tooltip_bg.with_alpha(alpha);
+        }
+
+        if let Some(base) = custom.file_area {
+            // Ubuntu Files system: near-black file area, distinct gray
+            // sidebar/chrome, light text — in every theme, so folders and
+            // names stay clear on the dark backdrop.
+            let white = Color::from_hex("#FFFFFF");
+            self.bg = base;
+            self.surface = base.mix(white, 0.11);
+            self.surface_hover = base.mix(white, 0.17);
+            self.surface_active = base.mix(white, 0.23);
+            self.surface_overlay = base.mix(white, 0.15);
+            self.surface_inset = base.mix(Color::from_hex("#000000"), 0.35);
+            self.border_subtle = base.mix(white, 0.16);
+            self.border = base.mix(white, 0.24);
+            self.border_strong = base.mix(white, 0.36);
+            self.selection = base.mix(self.accent, 0.34);
+            self.selection_inactive = base.mix(white, 0.18);
+            self.accent_muted = base.mix(self.accent, 0.30);
+            self.tooltip_bg = base.mix(white, 0.20);
+            self.tooltip_text = Color::from_hex("#F5F6F8");
+            self.skeleton_base = base.mix(white, 0.13);
+            self.skeleton_shine = base.mix(white, 0.20);
+            if !is_dark {
+                self.text_primary = Color::from_hex("#F3F4F6");
+                self.text_secondary = Color::from_hex("#C9CCD3");
+                self.text_muted = Color::from_hex("#ADB1BA");
+                self.text_disabled = Color::from_hex("#9397A1");
+                self.scrollbar_thumb = Color::from_hex("#FFFFFF66");
+                self.scrollbar_thumb_hover = Color::from_hex("#FFFFFF80");
+            }
         }
 
         if custom.has_background_image {
@@ -756,7 +792,16 @@ fn named_palette(
 
 impl Appearance {
     pub const fn is_dark(self) -> bool {
-        !matches!(self, Self::Latte | Self::Light | Self::YaruLight | Self::RosePineDawn | Self::SolarizedLight | Self::AyuLight | Self::GitHubLight)
+        !matches!(
+            self,
+            Self::Latte
+                | Self::Light
+                | Self::YaruLight
+                | Self::RosePineDawn
+                | Self::SolarizedLight
+                | Self::AyuLight
+                | Self::GitHubLight
+        )
     }
 
     /// The unmodified base palette for this appearance.
@@ -767,35 +812,122 @@ impl Appearance {
             Self::Light => LIGHT,
             // Lunar theme values: base / surface0 / accent / text / red /
             // yellow / green / blue.
-            Self::Mocha => named_palette("#1E1E2E", "#313244", "#CBA6F7", "#EFF1F5", "#F38BA8", "#F9E2AF", "#A6E3A1", "#89B4FA", true),
-            Self::DalilGold => named_palette("#241D14", "#3A2F21", "#F3B953", "#F5ECD7", "#F38BA8", "#F9E2AF", "#A6E3A1", "#89B4FA", true),
-            Self::Latte => named_palette("#EFF1F5", "#E6E9EF", "#8839EF", "#4C4F69", "#D20F39", "#DF8E1D", "#40A02B", "#1E66F5", false),
-            Self::Dracula => named_palette("#282A36", "#44475A", "#BD93F9", "#F8F8F2", "#FF5555", "#F1FA8C", "#50FA7B", "#8BE9FD", true),
-            Self::Nord => named_palette("#3B4252", "#434C5E", "#88C0D0", "#ECEFF4", "#BF616A", "#EBCB8B", "#A3BE8C", "#81A1C1", true),
-            Self::TokyoNight => named_palette("#24283B", "#292E42", "#BB9AF7", "#C0CAF5", "#F7768E", "#E0AF68", "#9ECE6A", "#7AA2F7", true),
-            Self::RosePine => named_palette("#26233A", "#403D52", "#C4A7E7", "#E0DEF4", "#EB6F92", "#F6C177", "#9CCFD8", "#31748F", true),
-            Self::Gruvbox => named_palette("#32302F", "#3C3836", "#D3869B", "#EBDBB2", "#FB4934", "#FABD2F", "#B8BB26", "#83A598", true),
-            Self::YaruDark => named_palette("#242424", "#303030", "#E95420", "#F7F7F7", "#FF6B6B", "#F5C211", "#2EC27E", "#62A0EA", true),
-            Self::YaruLight => named_palette("#F7F7F7", "#FFFFFF", "#D94F04", "#3D3D3D", "#C01C28", "#9C5700", "#1B7A43", "#1C71D8", false),
-            Self::Frappe => named_palette("#303446", "#414559", "#CA9EE6", "#C6D0F5", "#E78284", "#E5C890", "#A6D189", "#8CAAEE", true),
-            Self::Macchiato => named_palette("#24273A", "#363A4F", "#C6A0F6", "#CAD3F5", "#ED8796", "#EED49F", "#A6DA95", "#8AADF4", true),
-            Self::RosePineMoon => named_palette("#232136", "#393552", "#C4A7E7", "#E0DEF4", "#EB6F92", "#F6C177", "#9CCFD8", "#3E8FB0", true),
-            Self::RosePineDawn => named_palette("#FAF4ED", "#FFFAF3", "#907AA9", "#575279", "#B4637A", "#EA9D34", "#286983", "#56949F", false),
-            Self::SolarizedDark => named_palette("#002B36", "#073642", "#268BD2", "#EEE8D5", "#DC322F", "#B58900", "#859900", "#2AA198", true),
-            Self::SolarizedLight => named_palette("#FDF6E3", "#EEE8D5", "#1A6FA8", "#073642", "#C62F2E", "#8A6D00", "#5F7A00", "#147D74", false),
-            Self::OneDark => named_palette("#282C34", "#3E4451", "#C678DD", "#E6E6E6", "#E06C75", "#E5C07B", "#98C379", "#61AFEF", true),
-            Self::AyuMirage => named_palette("#1F2430", "#2A3040", "#FFCC66", "#CBCCC6", "#F28779", "#FFCC66", "#BAE67E", "#73D0FF", true),
-            Self::AyuLight => named_palette("#FAFAFA", "#F0F0F0", "#B25F00", "#5C6166", "#E65050", "#9C6B00", "#4C8C1C", "#1E7FB8", false),
-            Self::MaterialOcean => named_palette("#0F111A", "#1A1C25", "#84FFFF", "#C3CEE3", "#FF5370", "#FFCB6B", "#C3E88D", "#82AAFF", true),
-            Self::Everforest => named_palette("#2D353B", "#343F44", "#A7C080", "#D3C6AA", "#E67E80", "#DBBC7F", "#A7C080", "#7FBBB3", true),
-            Self::Kanagawa => named_palette("#1F1F28", "#2A2A37", "#7E9CD8", "#DCD7BA", "#E46876", "#E6C384", "#98BB6C", "#7FB4CA", true),
-            Self::Nightfox => named_palette("#192330", "#212E3F", "#719CD6", "#CDCECF", "#C94F6D", "#DBC074", "#81B29A", "#63CDCF", true),
-            Self::Monokai => named_palette("#272822", "#3E3D32", "#FF5C8A", "#F8F8F2", "#F92672", "#E6DB74", "#A6E22E", "#66D9EF", true),
-            Self::NightOwl => named_palette("#011627", "#0B2942", "#82AAFF", "#D6DEEB", "#EF5350", "#ECC48D", "#ADDB67", "#7FDBCA", true),
-            Self::GitHubDark => named_palette("#0D1117", "#161B22", "#2F81F7", "#E6EDF3", "#F85149", "#D29922", "#3FB950", "#58A6FF", true),
-            Self::GitHubLight => named_palette("#FFFFFF", "#F6F8FA", "#0969DA", "#1F2328", "#CF222E", "#9A6700", "#1A7F37", "#0969DA", false),
-            Self::Synthwave => named_palette("#262335", "#34294F", "#FF7EDB", "#F8F8F2", "#FE4450", "#F97E72", "#72F1B8", "#36F9F6", true),
-            Self::Cobalt => named_palette("#193549", "#1F4662", "#FFC600", "#FFFFFF", "#FF628C", "#FFC600", "#3AD900", "#80FCFF", true),
+            Self::Mocha => named_palette(
+                "#1E1E2E", "#313244", "#CBA6F7", "#EFF1F5", "#F38BA8", "#F9E2AF", "#A6E3A1",
+                "#89B4FA", true,
+            ),
+            Self::DalilGold => named_palette(
+                "#241D14", "#3A2F21", "#F3B953", "#F5ECD7", "#F38BA8", "#F9E2AF", "#A6E3A1",
+                "#89B4FA", true,
+            ),
+            Self::Latte => named_palette(
+                "#EFF1F5", "#E6E9EF", "#8839EF", "#4C4F69", "#D20F39", "#DF8E1D", "#40A02B",
+                "#1E66F5", false,
+            ),
+            Self::Dracula => named_palette(
+                "#282A36", "#44475A", "#BD93F9", "#F8F8F2", "#FF5555", "#F1FA8C", "#50FA7B",
+                "#8BE9FD", true,
+            ),
+            Self::Nord => named_palette(
+                "#3B4252", "#434C5E", "#88C0D0", "#ECEFF4", "#BF616A", "#EBCB8B", "#A3BE8C",
+                "#81A1C1", true,
+            ),
+            Self::TokyoNight => named_palette(
+                "#24283B", "#292E42", "#BB9AF7", "#C0CAF5", "#F7768E", "#E0AF68", "#9ECE6A",
+                "#7AA2F7", true,
+            ),
+            Self::RosePine => named_palette(
+                "#26233A", "#403D52", "#C4A7E7", "#E0DEF4", "#EB6F92", "#F6C177", "#9CCFD8",
+                "#31748F", true,
+            ),
+            Self::Gruvbox => named_palette(
+                "#32302F", "#3C3836", "#D3869B", "#EBDBB2", "#FB4934", "#FABD2F", "#B8BB26",
+                "#83A598", true,
+            ),
+            Self::YaruDark => named_palette(
+                "#242424", "#303030", "#E95420", "#F7F7F7", "#FF6B6B", "#F5C211", "#2EC27E",
+                "#62A0EA", true,
+            ),
+            Self::YaruLight => named_palette(
+                "#F7F7F7", "#FFFFFF", "#D94F04", "#3D3D3D", "#C01C28", "#9C5700", "#1B7A43",
+                "#1C71D8", false,
+            ),
+            Self::Frappe => named_palette(
+                "#303446", "#414559", "#CA9EE6", "#C6D0F5", "#E78284", "#E5C890", "#A6D189",
+                "#8CAAEE", true,
+            ),
+            Self::Macchiato => named_palette(
+                "#24273A", "#363A4F", "#C6A0F6", "#CAD3F5", "#ED8796", "#EED49F", "#A6DA95",
+                "#8AADF4", true,
+            ),
+            Self::RosePineMoon => named_palette(
+                "#232136", "#393552", "#C4A7E7", "#E0DEF4", "#EB6F92", "#F6C177", "#9CCFD8",
+                "#3E8FB0", true,
+            ),
+            Self::RosePineDawn => named_palette(
+                "#FAF4ED", "#FFFAF3", "#907AA9", "#575279", "#B4637A", "#EA9D34", "#286983",
+                "#56949F", false,
+            ),
+            Self::SolarizedDark => named_palette(
+                "#002B36", "#073642", "#268BD2", "#EEE8D5", "#DC322F", "#B58900", "#859900",
+                "#2AA198", true,
+            ),
+            Self::SolarizedLight => named_palette(
+                "#FDF6E3", "#EEE8D5", "#1A6FA8", "#073642", "#C62F2E", "#8A6D00", "#5F7A00",
+                "#147D74", false,
+            ),
+            Self::OneDark => named_palette(
+                "#282C34", "#3E4451", "#C678DD", "#E6E6E6", "#E06C75", "#E5C07B", "#98C379",
+                "#61AFEF", true,
+            ),
+            Self::AyuMirage => named_palette(
+                "#1F2430", "#2A3040", "#FFCC66", "#CBCCC6", "#F28779", "#FFCC66", "#BAE67E",
+                "#73D0FF", true,
+            ),
+            Self::AyuLight => named_palette(
+                "#FAFAFA", "#F0F0F0", "#B25F00", "#5C6166", "#E65050", "#9C6B00", "#4C8C1C",
+                "#1E7FB8", false,
+            ),
+            Self::MaterialOcean => named_palette(
+                "#0F111A", "#1A1C25", "#84FFFF", "#C3CEE3", "#FF5370", "#FFCB6B", "#C3E88D",
+                "#82AAFF", true,
+            ),
+            Self::Everforest => named_palette(
+                "#2D353B", "#343F44", "#A7C080", "#D3C6AA", "#E67E80", "#DBBC7F", "#A7C080",
+                "#7FBBB3", true,
+            ),
+            Self::Kanagawa => named_palette(
+                "#1F1F28", "#2A2A37", "#7E9CD8", "#DCD7BA", "#E46876", "#E6C384", "#98BB6C",
+                "#7FB4CA", true,
+            ),
+            Self::Nightfox => named_palette(
+                "#192330", "#212E3F", "#719CD6", "#CDCECF", "#C94F6D", "#DBC074", "#81B29A",
+                "#63CDCF", true,
+            ),
+            Self::Monokai => named_palette(
+                "#272822", "#3E3D32", "#FF5C8A", "#F8F8F2", "#F92672", "#E6DB74", "#A6E22E",
+                "#66D9EF", true,
+            ),
+            Self::NightOwl => named_palette(
+                "#011627", "#0B2942", "#82AAFF", "#D6DEEB", "#EF5350", "#ECC48D", "#ADDB67",
+                "#7FDBCA", true,
+            ),
+            Self::GitHubDark => named_palette(
+                "#0D1117", "#161B22", "#2F81F7", "#E6EDF3", "#F85149", "#D29922", "#3FB950",
+                "#58A6FF", true,
+            ),
+            Self::GitHubLight => named_palette(
+                "#FFFFFF", "#F6F8FA", "#0969DA", "#1F2328", "#CF222E", "#9A6700", "#1A7F37",
+                "#0969DA", false,
+            ),
+            Self::Synthwave => named_palette(
+                "#262335", "#34294F", "#FF7EDB", "#F8F8F2", "#FE4450", "#F97E72", "#72F1B8",
+                "#36F9F6", true,
+            ),
+            Self::Cobalt => named_palette(
+                "#193549", "#1F4662", "#FFC600", "#FFFFFF", "#FF628C", "#FFC600", "#3AD900",
+                "#80FCFF", true,
+            ),
         }
     }
 
@@ -1056,9 +1188,16 @@ mod tests {
                 "{appearance:?} accent on surface"
             );
             assert_ne!(p.surface, p.bg, "{appearance:?} surfaces differ");
-            assert_ne!(p.surface_overlay, p.surface, "{appearance:?} overlay differs");
+            assert_ne!(
+                p.surface_overlay, p.surface,
+                "{appearance:?} overlay differs"
+            );
         }
-        assert_eq!(bgs.len(), named.len(), "each named theme has its own background");
+        assert_eq!(
+            bgs.len(),
+            named.len(),
+            "each named theme has its own background"
+        );
     }
 
     #[test]
@@ -1068,7 +1207,11 @@ mod tests {
             ..ThemeCustom::default()
         };
         assert!(glassy.translucent());
-        assert_eq!(glassy.background_alpha(), 1.0, "glass does not fade backdrop");
+        assert_eq!(
+            glassy.background_alpha(),
+            1.0,
+            "glass does not fade backdrop"
+        );
         let p = DARK.with_custom(glassy, true);
         assert!(p.surface_overlay.a < 255, "glass fades raised surfaces");
         assert_eq!(p.text_primary, DARK.text_primary, "text stays solid");

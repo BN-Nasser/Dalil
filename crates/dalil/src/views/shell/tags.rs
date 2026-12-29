@@ -226,9 +226,15 @@ pub fn open_recent_row_menu(
             .target(path),
     ];
     tx.focus_when_shown("menu/open-recent", true);
-    s.shell
-        .overlays
-        .open_menu(MenuView { title: None, items }, Some(point), Some(trigger));
+    s.shell.overlays.open_menu(
+        MenuView {
+            title: None,
+            items,
+            open_submenu: None,
+        },
+        Some(point),
+        Some(trigger),
+    );
 }
 
 fn settings_look(appearance: theme::Appearance) -> rune_settings::Look {

@@ -526,9 +526,7 @@ pub fn is_supported_image_ext(path: &Path) -> bool {
 /// Never follows symlinks (neither `dir` itself nor its entries), respects `show_hidden`,
 /// enforces the local-filesystem guard, and caps work at [`MAX_SCAN_ENTRIES`].
 pub fn sample_folder_images(dir: &Path, show_hidden: bool, cancel: &CancelToken) -> Vec<PathBuf> {
-    if cancel.is_cancelled()
-        || !dir.is_absolute()
-        || !dalil_core::mounts::is_local_filesystem(dir)
+    if cancel.is_cancelled() || !dir.is_absolute() || !dalil_core::mounts::is_local_filesystem(dir)
     {
         return Vec::new();
     }

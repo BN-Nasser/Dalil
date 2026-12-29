@@ -97,8 +97,16 @@ pub fn rebuild_sections(s: &mut AppState) {
                     format!("{} ({starred_count})", t("easy.starred")),
                     SidebarGlyph::Star,
                 ),
-                row(ROW_ADVANCED.into(), t("easy.advanced_search"), SidebarGlyph::Search),
-                row(ROW_DISK.into(), t("easy.disk_analyzer"), SidebarGlyph::Clean),
+                row(
+                    ROW_ADVANCED.into(),
+                    t("easy.advanced_search"),
+                    SidebarGlyph::Search,
+                ),
+                row(
+                    ROW_DISK.into(),
+                    t("easy.disk_analyzer"),
+                    SidebarGlyph::Clean,
+                ),
             ],
         ),
         (
@@ -260,7 +268,9 @@ pub fn toggle_star_selection(s: &mut AppState) {
     if paths.is_empty() {
         return;
     }
-    let Some(file) = s.config.as_mut() else { return };
+    let Some(file) = s.config.as_mut() else {
+        return;
+    };
     let all_starred = paths.iter().all(|p| file.config().starred.is_starred(p));
     for path in &paths {
         if all_starred == file.config().starred.is_starred(path) {
@@ -289,7 +299,9 @@ pub fn add_text_tags_selection(s: &mut AppState, raw: &str) {
     if paths.is_empty() || raw.trim().is_empty() {
         return;
     }
-    let Some(file) = s.config.as_mut() else { return };
+    let Some(file) = s.config.as_mut() else {
+        return;
+    };
     let mut added = 0;
     for path in &paths {
         added += file.config_mut().text_tags.add(path, raw);
@@ -304,7 +316,9 @@ pub fn add_text_tags_selection(s: &mut AppState, raw: &str) {
 
 /// Set (or clear, with `None`) one folder's color, persist.
 pub fn set_folder_color(s: &mut AppState, path: &Path, color: Option<&str>) {
-    let Some(file) = s.config.as_mut() else { return };
+    let Some(file) = s.config.as_mut() else {
+        return;
+    };
     let key = path.to_string_lossy().into_owned();
     match color {
         Some(hex) => {
@@ -362,7 +376,9 @@ pub fn set_folder_icon_style(
     path: &Path,
     style: Option<dalil_core::config::FolderIconStyle>,
 ) {
-    let Some(file) = s.config.as_mut() else { return };
+    let Some(file) = s.config.as_mut() else {
+        return;
+    };
     let key = path.to_string_lossy().into_owned();
     match style {
         Some(style) => {
@@ -406,7 +422,9 @@ fn save_query(s: &mut AppState, smart: bool) {
         return;
     }
     let root = current_dir(s).display().to_string();
-    let Some(file) = s.config.as_mut() else { return };
+    let Some(file) = s.config.as_mut() else {
+        return;
+    };
     let list = if smart {
         &mut file.config_mut().smart_folders.folders
     } else {
@@ -432,12 +450,7 @@ fn run_advanced(s: &mut AppState) {
     run_query(s, &folder);
 }
 
-fn button(
-    key: &str,
-    label: String,
-    p: &theme::Palette,
-    action: fn(&mut AppState),
-) -> El {
+fn button(key: &str, label: String, p: &theme::Palette, action: fn(&mut AppState)) -> El {
     row()
         .key(key.to_owned())
         .px(12.0)
@@ -475,7 +488,9 @@ fn path_row(s: &AppState, path: &Path, p: &theme::Palette, meta: Option<String>)
     let nav_target = if is_dir {
         path.to_path_buf()
     } else {
-        path.parent().map(Path::to_path_buf).unwrap_or_else(|| path.to_path_buf())
+        path.parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| path.to_path_buf())
     };
     let star_path = path.to_path_buf();
     let folder_tint = if is_dir {
@@ -504,7 +519,11 @@ fn path_row(s: &AppState, path: &Path, p: &theme::Palette, meta: Option<String>)
             s.navigate(nav_target.display().to_string());
         })
         .child(glyph(
-            if is_dir { &icons::FOLDER } else { &icons::DOCUMENT },
+            if is_dir {
+                &icons::FOLDER
+            } else {
+                &icons::DOCUMENT
+            },
             16.0,
             folder_tint.ink(),
         ))
@@ -681,7 +700,11 @@ pub(super) fn view(s: &AppState, appearance: theme::Appearance) -> El {
             .px(32.0)
             .child(glyph(&icons::STAR, 28.0, p.text_muted.ink()))
             .child(txt(t("easy.empty"), TYPE_BODY_MEDIUM, p.text_primary.ink()))
-            .child(txt(t("easy.empty_hint"), TYPE_SMALL, p.text_secondary.ink()))
+            .child(txt(
+                t("easy.empty_hint"),
+                TYPE_SMALL,
+                p.text_secondary.ink(),
+            ))
     } else {
         let mut list = col().key("easy/list").w_full().px(20.0).pb(20.0).gap(4.0);
         for path in &s.easy.results {
@@ -691,7 +714,9 @@ pub(super) fn view(s: &AppState, appearance: theme::Appearance) -> El {
             .grow(1.0)
             .w_full()
             .min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
             .child(list)
             .scroll_bar_styled(p.scroll_bar_style())
     };
@@ -738,21 +763,21 @@ fn disk_body(s: &AppState, p: &theme::Palette) -> El {
             t("easy.files")
         );
         let bar_w = (entry.share as f32 * 100.0).clamp(0.0, 100.0);
-        list = list.child(col().gap(2.0).child(path_row(s, &entry.path, p, Some(meta))).child(
-            row()
-                .key(format!("easy/disk-bar/{}", entry.path.display()))
-                .h(4.0)
-                .w_full()
-                .radius(2.0)
-                .fill(p.surface_active.ink())
+        list = list.child(
+            col()
+                .gap(2.0)
+                .child(path_row(s, &entry.path, p, Some(meta)))
                 .child(
-                    el().h_full()
-                        .grow(bar_w)
+                    row()
+                        .key(format!("easy/disk-bar/{}", entry.path.display()))
+                        .h(4.0)
+                        .w_full()
                         .radius(2.0)
-                        .fill(p.accent.ink()),
-                )
-                .child(el().h_full().grow(100.0 - bar_w)),
-        ));
+                        .fill(p.surface_active.ink())
+                        .child(el().h_full().grow(bar_w).radius(2.0).fill(p.accent.ink()))
+                        .child(el().h_full().grow(100.0 - bar_w)),
+                ),
+        );
     }
     if !report.largest_files.is_empty() {
         list = list.child(txt(
@@ -769,7 +794,9 @@ fn disk_body(s: &AppState, p: &theme::Palette) -> El {
         .grow(1.0)
         .w_full()
         .min_h(0.0)
-        .scroll(ScrollSpec { stick_bottom: false })
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
         .child(list)
         .scroll_bar_styled(p.scroll_bar_style())
 }
@@ -807,7 +834,10 @@ pub fn bring_to_front(s: &mut AppState) {
             .retain(|id| !ids.contains(&id.as_str()));
         let at = s.shell.sidebar.top_order.len().min(1);
         for (offset, id) in ids.iter().enumerate() {
-            s.shell.sidebar.top_order.insert(at + offset, (*id).to_owned());
+            s.shell
+                .sidebar
+                .top_order
+                .insert(at + offset, (*id).to_owned());
         }
     }
 }

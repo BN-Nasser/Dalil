@@ -524,8 +524,7 @@ text/markdown=editor.desktop;
         )
         .unwrap();
 
-        let outcome =
-            set_default_application("inode/directory", "dalil.desktop", &config).unwrap();
+        let outcome = set_default_application("inode/directory", "dalil.desktop", &config).unwrap();
         assert_eq!(outcome.previous.as_deref(), Some("dolphin.desktop"));
         let backup = outcome.backup.unwrap();
         assert_eq!(
@@ -540,8 +539,7 @@ text/markdown=editor.desktop;
     fn writes_a_fresh_file_when_none_exists() {
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("config");
-        let outcome =
-            set_default_application("inode/directory", "dalil.desktop", &config).unwrap();
+        let outcome = set_default_application("inode/directory", "dalil.desktop", &config).unwrap();
         assert_eq!(outcome.backup, None);
         assert_eq!(outcome.previous, None);
         assert_eq!(

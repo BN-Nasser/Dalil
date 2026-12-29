@@ -934,10 +934,7 @@ pub(super) fn search_results_body(s: &AppState, appearance: theme::Appearance) -
         .unwrap_or_default();
     let category_filter = s.search.as_ref().and_then(|search| search.category_filter);
     if category_counts.len() > 1 {
-        let chip = |key: &str,
-                    label: String,
-                    selected: bool,
-                    filter: Option<SearchCategory>| {
+        let chip = |key: &str, label: String, selected: bool, filter: Option<SearchCategory>| {
             row()
                 .key(key.to_owned())
                 .h(22.0)
@@ -1310,6 +1307,34 @@ pub(super) fn context_menu(
         if item.separator {
             return row;
         }
+        if !item.children.is_empty() {
+            let key = item.key.clone();
+            let hover_key = key.clone();
+            return row
+                .on_hover_change(move |s: &mut AppState, inside: bool, _: &mut Tx| {
+                    if inside && let Some(menu) = s.shell.overlays.menu.as_mut() {
+                        menu.open_submenu = Some(hover_key.clone());
+                    }
+                })
+                .on_press(move |s: &mut AppState, _: &mut Tx| {
+                    if let Some(menu) = s.shell.overlays.menu.as_mut() {
+                        menu.open_submenu = Some(key.clone());
+                    }
+                });
+        }
+        if item.key == "__submenu-back" {
+            return row
+                .on_hover_change(|s: &mut AppState, inside: bool, _: &mut Tx| {
+                    if inside && let Some(menu) = s.shell.overlays.menu.as_mut() {
+                        menu.open_submenu = None;
+                    }
+                })
+                .on_press(|s: &mut AppState, _: &mut Tx| {
+                    if let Some(menu) = s.shell.overlays.menu.as_mut() {
+                        menu.open_submenu = None;
+                    }
+                });
+        }
         let action = item.action;
         let target = item.target.clone();
         let arg = item.arg.clone();
@@ -1398,7 +1423,7 @@ pub(super) fn menu_surface(
                 stick_bottom: false,
             })
             .children(
-                menu.items
+                menu.displayed_items()
                     .iter()
                     .enumerate()
                     .map(|(index, entry)| item(index, entry)),
@@ -1418,12 +1443,22 @@ pub(super) fn menu_size(menu: &MenuView) -> (f32, f32) {
         height += TYPE_MICRO.line_height + 8.0;
     }
     height += menu.items.len().saturating_sub(1) as f32 * MENU_GAP;
+    let all_items: Vec<&MenuItemView> = menu
+        .items
+        .iter()
+        .flat_map(|item| std::iter::once(item).chain(item.children.iter()))
+        .collect();
     for item in &menu.items {
+        height += if item.separator {
+            MENU_SEPARATOR_H
+        } else {
+            metrics::SIDEBAR_ROW
+        };
+    }
+    for item in all_items {
         if item.separator {
-            height += MENU_SEPARATOR_H;
             continue;
         }
-        height += metrics::SIDEBAR_ROW;
         let mut row = MENU_ITEM_PAD
             + if menu.has_checks() {
                 MENU_CHECK_W + MENU_ITEM_PAD
@@ -1504,6 +1539,9 @@ pub(super) fn menu_item(
     );
     if let Some(shortcut) = &item.shortcut {
         row = row.child(mono(shortcut.clone(), TYPE_MICRO, p.text_muted.ink()));
+    }
+    if !item.children.is_empty() {
+        row = row.child(txt("\u{25b8}", TYPE_BODY, p.text_muted.ink()));
     }
     row
 }

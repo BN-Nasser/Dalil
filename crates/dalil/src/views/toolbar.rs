@@ -697,9 +697,7 @@ fn view_segment(mode: ViewMode, current: ViewMode, appearance: theme::Appearance
         .focus_ring(2.0, 1.0, p.focus_ring.ink())
         .on_press(move |s: &mut AppState, _: &mut Tx| s.set_view_mode(mode))
         // Right-click a view icon: pin it as «عرض افتراضي» for all folders/tabs.
-        .on_secondary_press(move |s: &mut AppState, _, _: &mut Tx| {
-            s.pin_default_view(mode)
-        })
+        .on_secondary_press(move |s: &mut AppState, _, _: &mut Tx| s.pin_default_view(mode))
         .help(format!(
             "{} — {}",
             t(mode.label_key()),

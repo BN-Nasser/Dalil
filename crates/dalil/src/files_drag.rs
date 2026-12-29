@@ -656,10 +656,7 @@ pub fn list_cascade(dir: &Path, show_hidden: bool) -> Result<Vec<FileEntry>, Str
             .is_dir()
             .cmp(&a.kind.is_dir())
             .then_with(|| {
-                dalil_core::fs::natural_cmp_ci(
-                    a.name.as_encoded_bytes(),
-                    b.name.as_encoded_bytes(),
-                )
+                dalil_core::fs::natural_cmp_ci(a.name.as_encoded_bytes(), b.name.as_encoded_bytes())
             })
             .then_with(|| a.name.cmp(&b.name))
     });
@@ -697,18 +694,30 @@ mod tests {
     #[test]
     fn first_panel_opens_left_only_past_seventyfive_percent() {
         assert!(!opens_left(0.0, 1180.0, false));
-        assert!(!opens_left(0.5 * 1180.0, 1180.0, false), "the middle opens right");
+        assert!(
+            !opens_left(0.5 * 1180.0, 1180.0, false),
+            "the middle opens right"
+        );
         assert!(!opens_left(0.74 * 1180.0, 1180.0, false));
         assert!(opens_left(0.76 * 1180.0, 1180.0, false));
         assert!(opens_left(1179.0, 1180.0, false));
-        assert!(!opens_left(500.0, 0.0, false), "unknown width keeps the default");
+        assert!(
+            !opens_left(500.0, 0.0, false),
+            "unknown width keeps the default"
+        );
         // RTL mirrors: left is the inline end, right only from the left quarter.
         assert!(opens_left(1179.0, 1180.0, true));
-        assert!(opens_left(0.5 * 1180.0, 1180.0, true), "the middle opens left");
+        assert!(
+            opens_left(0.5 * 1180.0, 1180.0, true),
+            "the middle opens left"
+        );
         assert!(opens_left(0.26 * 1180.0, 1180.0, true));
         assert!(!opens_left(0.24 * 1180.0, 1180.0, true));
         assert!(!opens_left(0.0, 1180.0, true));
-        assert!(opens_left(500.0, 0.0, true), "unknown width keeps the RTL default");
+        assert!(
+            opens_left(500.0, 0.0, true),
+            "unknown width keeps the RTL default"
+        );
     }
 
     #[test]
@@ -757,8 +766,7 @@ mod tests {
 
     #[test]
     fn cascade_listing_puts_folders_first_and_skips_hidden() {
-        let root =
-            std::env::temp_dir().join(format!("dalil-cascade-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("dalil-cascade-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("Zeta")).unwrap();
         std::fs::create_dir_all(root.join("Alpha")).unwrap();

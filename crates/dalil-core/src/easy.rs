@@ -295,8 +295,8 @@ pub fn kind_of(path: &Path, is_dir: bool) -> &'static str {
         | "tif" | "ico" => "image",
         "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "wmv" | "flv" => "video",
         "mp3" | "flac" | "ogg" | "wav" | "m4a" | "opus" | "aac" => "audio",
-        "pdf" | "doc" | "docx" | "odt" | "txt" | "md" | "rtf" | "xls" | "xlsx" | "ods"
-        | "ppt" | "pptx" | "odp" | "epub" => "document",
+        "pdf" | "doc" | "docx" | "odt" | "txt" | "md" | "rtf" | "xls" | "xlsx" | "ods" | "ppt"
+        | "pptx" | "odp" | "epub" => "document",
         "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "c" | "h" | "cpp" | "hpp" | "go" | "java"
         | "kt" | "swift" | "rb" | "php" | "sh" | "html" | "css" | "json" | "toml" | "yaml"
         | "yml" => "code",
@@ -640,7 +640,14 @@ mod tests {
         );
         // Per-folder beats automatic.
         assert_eq!(
-            resolve_view(None, &per_folder, true, DefaultView::Details, folder, &content),
+            resolve_view(
+                None,
+                &per_folder,
+                true,
+                DefaultView::Details,
+                folder,
+                &content
+            ),
             DefaultView::List
         );
         // Automatic by content.

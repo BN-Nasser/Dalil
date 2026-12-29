@@ -385,7 +385,7 @@ pub struct AppState {
     pub tags: crate::views::shell::tags::TagsUi,
     /// Phase B1 easy-group views (Starred/Smart/Saved/Disk).
     pub easy: crate::views::shell::dalil_easy::EasyUi,
-    /// Phase B2 medium-group state (preview/palette/share/git/drawer…). 
+    /// Phase B2 medium-group state (preview/palette/share/git/drawer…).
     pub medium: crate::views::shell::dalil_medium::MediumUi,
     /// Phase B3 hard/platform state (connect/drive/picker/console/service).
     pub hard: crate::views::shell::dalil_hard::HardUi,
@@ -551,6 +551,12 @@ pub struct AppState {
     pub backdrop_pixels: Option<rune::Pixels>,
     /// Background decode task for the window background image.
     pub backdrop_job: Option<BackdropReply>,
+    /// Scene/test override of the built-in backdrop id.
+    pub backdrop_override: Option<String>,
+    /// When the backdrop last auto-rotated (or the app started).
+    pub backdrop_rotated_at: Option<std::time::Instant>,
+    /// Running "download more backdrops" job.
+    pub backdrop_download: Option<rune::task::Reply<Result<usize, String>>>,
     /// Background header-probe task for Photos view image aspect ratios.
     pub photo_probe_job: Option<PhotoProbeReply>,
     /// Draft custom accent hex input in the Settings window.
@@ -779,7 +785,17 @@ impl AppState {
         } else {
             current + change
         };
-        self.set_icon_size(size.clamp(IconSize::MIN, IconSize::MAX));
+        let size = size.clamp(IconSize::MIN, IconSize::MAX);
+        self.set_icon_size(size);
+        // The zoom level is a saved setting, not a session tweak: it applies
+        // to every folder and view and survives closing the app and
+        // restarting the machine.
+        if let Some(file) = self.config.as_mut()
+            && file.config().appearance.icon_size != size
+        {
+            file.config_mut().appearance.icon_size = size;
+            let _ = file.save();
+        }
     }
 
     /// Zoom the icons by `notches` of the wheel. Touchpads and fine wheels send fractions,
@@ -978,10 +994,7 @@ impl AppState {
                 files.set_mode(view);
             }
         }
-        self.push_toast(
-            ToastLevel::Success,
-            crate::i18n::t("view.default_pinned"),
-        );
+        self.push_toast(ToastLevel::Success, crate::i18n::t("view.default_pinned"));
         self.mark_session_dirty();
         self.sync_shell();
     }
@@ -1002,10 +1015,7 @@ impl AppState {
         {
             self.apply_resolved_view(pane, &path);
         }
-        self.push_toast(
-            ToastLevel::Success,
-            crate::i18n::t("view.automatic_on"),
-        );
+        self.push_toast(ToastLevel::Success, crate::i18n::t("view.automatic_on"));
         self.sync_shell();
     }
 
@@ -1199,7 +1209,75 @@ impl AppState {
                 cfg.opacity
             },
             glass: cfg.glass,
+            file_area: self
+                .active_backdrop()
+                .map(|b| crate::theme::Color::from_hex(b.base)),
         }
+    }
+
+    /// The built-in backdrop in effect (Settings draft preview first,
+    /// then saved config; `none` or a custom image disables it).
+    pub fn active_backdrop(&self) -> Option<&'static crate::backdrops::Backdrop> {
+        if let Some(id) = &self.backdrop_override {
+            return crate::backdrops::by_id(id);
+        }
+        let cfg = self
+            .shell
+            .overlays
+            .preferences
+            .as_ref()
+            .and_then(|panel| panel.preview_appearance())
+            .or_else(|| self.config.as_ref().map(|file| &file.config().appearance));
+        match cfg {
+            Some(cfg) if cfg.background_image.is_none() => crate::backdrops::by_id(&cfg.backdrop),
+            Some(_) => None,
+            None => crate::backdrops::by_id(crate::backdrops::DEFAULT_BACKDROP),
+        }
+    }
+
+    /// Download more free NASA backdrops into the user's backdrop folder
+    /// (created beside the config when none is chosen yet).
+    pub fn download_more_backdrops(&mut self) {
+        if self.backdrop_download.is_some() {
+            return;
+        }
+        let folder = self
+            .config
+            .as_ref()
+            .and_then(|file| file.config().appearance.backdrop_folder.clone())
+            .map(PathBuf::from)
+            .or_else(|| {
+                self.config
+                    .as_ref()
+                    .and_then(|file| file.path().parent().map(|p| p.join("backdrops")))
+            });
+        let Some(folder) = folder else {
+            return;
+        };
+        if let Some(file) = self.config.as_mut()
+            && file.config().appearance.backdrop_folder.is_none()
+        {
+            file.config_mut().appearance.backdrop_folder =
+                Some(folder.to_string_lossy().into_owned());
+            let _ = file.save();
+        }
+        match rune::task::spawn_reply("download-backdrops", self.wake.clone(), move || {
+            crate::backdrops::download_more(&folder)
+        }) {
+            Ok(job) => self.backdrop_download = Some(job),
+            Err(error) => self.push_toast(dalil_core::ToastLevel::Error, error.to_string()),
+        }
+    }
+
+    /// Backdrop dimming in percent (Settings draft preview first).
+    pub fn backdrop_darkness(&self) -> u8 {
+        self.shell
+            .overlays
+            .preferences
+            .as_ref()
+            .and_then(|panel| panel.preview_appearance())
+            .or_else(|| self.config.as_ref().map(|file| &file.config().appearance))
+            .map_or(45, |cfg| cfg.backdrop_darkness)
     }
 
     /// Whether the native window should be transparent. It stays opaque at 100%, and once
@@ -1258,6 +1336,64 @@ impl AppState {
     /// and collects finished decodes.
     pub fn poll_backdrop(&mut self) -> bool {
         let mut changed = false;
+        // Optional auto-rotation, like a terminal wallpaper slideshow:
+        // off by default, the backdrop stays fixed until the user opts in.
+        let rotate = self
+            .config
+            .as_ref()
+            .map_or(0, |file| file.config().appearance.backdrop_rotate_minutes);
+        if rotate > 0 && self.backdrop_override.is_none() {
+            let since = *self
+                .backdrop_rotated_at
+                .get_or_insert_with(std::time::Instant::now);
+            if since.elapsed() >= std::time::Duration::from_secs(u64::from(rotate) * 60) {
+                self.backdrop_rotated_at = Some(std::time::Instant::now());
+                if let Some(file) = self.config.as_mut() {
+                    // A user image folder wins: cycle its pictures (read
+                    // locally from their disk, never bundled or uploaded).
+                    let folder = file.config().appearance.backdrop_folder.clone();
+                    let images = folder
+                        .as_deref()
+                        .map(crate::backdrops::folder_images)
+                        .unwrap_or_default();
+                    if !images.is_empty() {
+                        let current = file.config().appearance.background_image.clone();
+                        let index = current
+                            .as_deref()
+                            .and_then(|c| images.iter().position(|p| p.to_string_lossy() == c))
+                            .map_or(0, |i| (i + 1) % images.len());
+                        file.config_mut().appearance.background_image =
+                            Some(images[index].to_string_lossy().into_owned());
+                    } else {
+                        let next = crate::backdrops::next_id(&file.config().appearance.backdrop);
+                        file.config_mut().appearance.backdrop = next.to_owned();
+                        file.config_mut().appearance.background_image = None;
+                    }
+                    let _ = file.save();
+                    crate::theme::set_custom(self.active_theme_custom());
+                    changed = true;
+                }
+            }
+        }
+        if let Some(result) = self.backdrop_download.as_mut().and_then(|job| job.take()) {
+            self.backdrop_download = None;
+            match result {
+                Ok(Ok(0)) => self.push_toast(
+                    dalil_core::ToastLevel::Info,
+                    crate::i18n::t("settings.backdrop.download_none"),
+                ),
+                Ok(Ok(count)) => self.push_toast(
+                    dalil_core::ToastLevel::Success,
+                    crate::i18n::t_args(
+                        "settings.backdrop.downloaded",
+                        &[("count", count.to_string())],
+                    ),
+                ),
+                Ok(Err(error)) => self.push_toast(dalil_core::ToastLevel::Error, error),
+                Err(error) => self.push_toast(dalil_core::ToastLevel::Error, error.to_string()),
+            }
+            changed = true;
+        }
         if let Some(result) = self.backdrop_job.as_mut().and_then(|job| job.take()) {
             self.backdrop_job = None;
             if let Ok((path, decoded)) = result
@@ -2726,9 +2862,9 @@ impl AppState {
         } else if let Some(pane) = self.workspace.active_pane() {
             let path = pane.nav.current.clone();
             let view = pane.view;
-            let _ =
-                self.workspace
-                    .split_active(dalil_core::SplitAxis::Horizontal, 0.5, path, view);
+            let _ = self
+                .workspace
+                .split_active(dalil_core::SplitAxis::Horizontal, 0.5, path, view);
         }
         self.cleanup_removed_panes(before);
         self.activate_visible_panes();
@@ -3091,9 +3227,7 @@ impl AppState {
         }
         // Remember the choice for this folder (unless a default is pinned,
         // in which case every folder follows the pin).
-        let folder = self
-            .pane(pane_id)
-            .map(|pane| pane.nav.current.clone());
+        let folder = self.pane(pane_id).map(|pane| pane.nav.current.clone());
         if let (Some(folder), Some(file)) = (folder, self.config.as_mut())
             && !file.config().views.pinned_default
         {
@@ -3970,10 +4104,7 @@ mod tests {
         // Navigating the active pane does retitle.
         state.open_path(pane, PathBuf::from("/work/beta"), true);
         assert!(state.sync_window_title(&mut tx));
-        assert_eq!(
-            state.last_window_title.as_deref(),
-            Some("beta — Dalil")
-        );
+        assert_eq!(state.last_window_title.as_deref(), Some("beta — Dalil"));
     }
 
     #[test]
@@ -4191,11 +4322,8 @@ mod tests {
     fn core_state() -> AppState {
         AppState {
             core: Some(
-                dalil_core::CoreHandle::start(
-                    dalil_core::Config::default(),
-                    Arc::new(TestWake),
-                )
-                .expect("core starts"),
+                dalil_core::CoreHandle::start(dalil_core::Config::default(), Arc::new(TestWake))
+                    .expect("core starts"),
             ),
             ..AppState::default()
         }
@@ -4683,11 +4811,29 @@ mod tests {
         assert_eq!(state.workspace.tab_count(), 1);
         assert_eq!(state.workspace.tabs()[0].id.0.to_string(), ids[0]);
     }
+
+    #[test]
+    fn ctrl_wheel_zoom_is_saved_and_restored() {
+        let dir = std::env::temp_dir().join(format!("dalil-zoom-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        let _ = std::fs::remove_file(&path);
+        let mut state = AppState::default();
+        state.config = Some(dalil_core::config::ConfigFile::load(&path));
+        state.set_icon_size(state.default_icon_size());
+        state.zoom_icons(2.0);
+        assert_eq!(state.icon_size, 64);
+        // A fresh load (app reopened / machine restarted) sees the zoom.
+        let reloaded = dalil_core::config::ConfigFile::load(&path);
+        assert_eq!(reloaded.config().appearance.icon_size, 64);
+        state.zoom_icons(-1.0);
+        let reloaded = dalil_core::config::ConfigFile::load(&path);
+        assert_eq!(reloaded.config().appearance.icon_size, 56);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
-pub(crate) fn toolbar_mode_to_default(
-    mode: ToolbarViewMode,
-) -> dalil_core::config::DefaultView {
+pub(crate) fn toolbar_mode_to_default(mode: ToolbarViewMode) -> dalil_core::config::DefaultView {
     use dalil_core::config::DefaultView;
     match mode {
         ToolbarViewMode::Details => DefaultView::Details,

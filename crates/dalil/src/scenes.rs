@@ -99,6 +99,31 @@ pub const ALL: &[Scene] = &[
     ("panes-3", panes_3),
     ("panes-4", panes_4),
     ("sidebar-normal", sidebar_normal),
+    ("backdrop-ubuntu-black", backdrop_ubuntu_black),
+    ("backdrop-deep-space", backdrop_deep_space),
+    ("backdrop-nebula-violet", backdrop_nebula_violet),
+    ("backdrop-galaxy-teal", backdrop_galaxy_teal),
+    ("backdrop-midnight-navy", backdrop_midnight_navy),
+    ("backdrop-emerald-night", backdrop_emerald_night),
+    ("backdrop-burgundy-wine", backdrop_burgundy_wine),
+    ("backdrop-obsidian-gold", backdrop_obsidian_gold),
+    ("backdrop-nasa-cosmic-cliffs", backdrop_nasa_cosmic_cliffs),
+    ("backdrop-nasa-eagle-nebula", backdrop_nasa_eagle_nebula),
+    ("backdrop-nasa-aurora", backdrop_nasa_aurora),
+    ("backdrop-nasa-earth-night", backdrop_nasa_earth_night),
+    ("backdrop-eso-milky-way", backdrop_eso_milky_way),
+    ("backdrop-rubin-milky-way", backdrop_rubin_milky_way),
+    ("context-submenus", context_submenus),
+    ("context-submenu-open", context_submenu_open),
+    ("settings-colors-swatches", settings_colors_swatches),
+    ("settings-icon-style", settings_icon_style),
+    ("sidebar-icons-classic", sidebar_icons_classic),
+    ("sidebar-icons-symbols", sidebar_icons_symbols),
+    ("sidebar-icons-outline", sidebar_icons_outline),
+    ("sidebar-icons-filled", sidebar_icons_filled),
+    ("sidebar-icons-rounded", sidebar_icons_rounded),
+    ("sidebar-icons-minimal", sidebar_icons_minimal),
+    ("sidebar-icons-crescent", sidebar_icons_crescent),
     ("sidebar-rail", sidebar_rail),
     ("folder-icons-settings", folder_icons_settings),
     ("folder-crescent-on", folder_crescent_on),
@@ -1296,11 +1321,9 @@ fn drag_cascade(state: &mut AppState) {
         ListingState::Complete,
         None,
     );
-    state.core = dalil_core::CoreHandle::start(
-        dalil_core::Config::default(),
-        std::sync::Arc::new(NoopWake),
-    )
-    .ok();
+    state.core =
+        dalil_core::CoreHandle::start(dalil_core::Config::default(), std::sync::Arc::new(NoopWake))
+            .ok();
 }
 
 /// The file scene with items from other folders waiting in the drawer. One of them
@@ -1451,14 +1474,20 @@ fn bookmarks_dialog(state: &mut AppState) {
     crate::views::shell::bookmarks::open_add_dialog(state);
 }
 
-
 // ---- showcase scenes: views, themes, panes, sidebar, folder library ----
 
 fn showcase(state: &mut AppState, appearance: Appearance) -> PathBuf {
     let root = fixture("showcase");
     let mut entries = Vec::new();
     let mut id = 0u32;
-    for folder in ["Projects", "Documents", "Pictures", "Music", "Downloads", "Archive"] {
+    for folder in [
+        "Projects",
+        "Documents",
+        "Pictures",
+        "Music",
+        "Downloads",
+        "Archive",
+    ] {
         let path = root.join(folder);
         let _ = std::fs::create_dir_all(&path);
         entries.push(entry(id, path, EntryKind::Dir, None));
@@ -1493,7 +1522,14 @@ fn showcase(state: &mut AppState, appearance: Appearance) -> PathBuf {
         entries.push(e);
         id += 1;
     }
-    for name in ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"] {
+    for name in [
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Music",
+        "Pictures",
+        "Videos",
+    ] {
         let _ = std::fs::create_dir_all(root.join(name));
     }
     reset(state, &root, appearance);
@@ -1517,19 +1553,34 @@ fn scene_config(
 
 fn view_icons(state: &mut AppState) {
     let root = showcase(state, Appearance::DalilGold);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn view_details(state: &mut AppState) {
     let root = showcase(state, Appearance::DalilGold);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Details);
 }
 
 fn view_list(state: &mut AppState) {
     let root = showcase(state, Appearance::DalilGold);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::List);
 }
 
@@ -1538,8 +1589,18 @@ fn view_photos(state: &mut AppState) {
     let png = include_bytes!("../../../assets/icons/png/dalil-64.png");
     let mut entries = Vec::new();
     for (i, name) in [
-        "lisbon.png", "ocean.png", "forest.png", "desert.png", "mountain.png", "city.png",
-        "garden.png", "river.png", "snow.png", "beach.png", "night.png", "dawn.png",
+        "lisbon.png",
+        "ocean.png",
+        "forest.png",
+        "desert.png",
+        "mountain.png",
+        "city.png",
+        "garden.png",
+        "river.png",
+        "snow.png",
+        "beach.png",
+        "night.png",
+        "dawn.png",
     ]
     .into_iter()
     .enumerate()
@@ -1555,7 +1616,12 @@ fn view_photos(state: &mut AppState) {
     }
     reset(state, &root, Appearance::DalilGold);
     mount(state, entries.clone(), ListingState::Complete, None);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Photos);
     if let Some(pane) = state.active_pane_id()
         && let Some(files) = state.files.get_mut(&pane)
@@ -1564,7 +1630,9 @@ fn view_photos(state: &mut AppState) {
         files.files_mut().thumb_scan_due_preserving(1.0, None);
         for (i, e) in entries.iter().enumerate() {
             let generation = dalil_core::Generation(700 + i as u64);
-            files.files_mut().note_thumb_request(generation, e.path.clone());
+            files
+                .files_mut()
+                .note_thumb_request(generation, e.path.clone());
             let (w, h, rgba) = scene_photo_rgba((i % 3) as u8);
             assert!(files.files_mut().accept_thumb(
                 generation,
@@ -1579,32 +1647,199 @@ fn view_photos(state: &mut AppState) {
 }
 
 fn panes_1(state: &mut AppState) {
-    multipane_setup(state, Appearance::DalilGold, dalil_core::session::LayoutPreset::Single, false);
+    multipane_setup(
+        state,
+        Appearance::DalilGold,
+        dalil_core::session::LayoutPreset::Single,
+        false,
+    );
 }
 
 fn panes_2(state: &mut AppState) {
-    multipane_setup(state, Appearance::DalilGold, dalil_core::session::LayoutPreset::DualVertical, false);
+    multipane_setup(
+        state,
+        Appearance::DalilGold,
+        dalil_core::session::LayoutPreset::DualVertical,
+        false,
+    );
 }
 
 fn panes_3(state: &mut AppState) {
-    multipane_setup(state, Appearance::DalilGold, dalil_core::session::LayoutPreset::ThreePanes, false);
+    multipane_setup(
+        state,
+        Appearance::DalilGold,
+        dalil_core::session::LayoutPreset::ThreePanes,
+        false,
+    );
 }
 
 fn panes_4(state: &mut AppState) {
-    multipane_setup(state, Appearance::DalilGold, dalil_core::session::LayoutPreset::QuadGrid, false);
+    multipane_setup(
+        state,
+        Appearance::DalilGold,
+        dalil_core::session::LayoutPreset::QuadGrid,
+        false,
+    );
 }
 
 fn sidebar_normal(state: &mut AppState) {
     let root = showcase(state, Appearance::DalilGold);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.shell.sidebar.density = dalil_core::config::sidebar::SidebarDensity::Normal;
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
     state.sync_shell();
 }
 
+fn backdrop_with(state: &mut AppState, id: &str) {
+    files(state);
+    state.backdrop_override = Some(id.to_owned());
+    crate::theme::set_custom(state.active_theme_custom());
+    state.sync_shell();
+}
+fn backdrop_ubuntu_black(state: &mut AppState) {
+    backdrop_with(state, "ubuntu-black");
+}
+fn backdrop_deep_space(state: &mut AppState) {
+    backdrop_with(state, "deep-space");
+}
+fn backdrop_nebula_violet(state: &mut AppState) {
+    backdrop_with(state, "nebula-violet");
+}
+fn backdrop_galaxy_teal(state: &mut AppState) {
+    backdrop_with(state, "galaxy-teal");
+}
+fn backdrop_midnight_navy(state: &mut AppState) {
+    backdrop_with(state, "midnight-navy");
+}
+fn backdrop_emerald_night(state: &mut AppState) {
+    backdrop_with(state, "emerald-night");
+}
+fn backdrop_burgundy_wine(state: &mut AppState) {
+    backdrop_with(state, "burgundy-wine");
+}
+fn backdrop_obsidian_gold(state: &mut AppState) {
+    backdrop_with(state, "obsidian-gold");
+}
+fn backdrop_nasa_cosmic_cliffs(state: &mut AppState) {
+    backdrop_with(state, "nasa-cosmic-cliffs");
+}
+fn backdrop_nasa_eagle_nebula(state: &mut AppState) {
+    backdrop_with(state, "nasa-eagle-nebula");
+}
+fn backdrop_nasa_aurora(state: &mut AppState) {
+    backdrop_with(state, "nasa-aurora");
+}
+fn backdrop_nasa_earth_night(state: &mut AppState) {
+    backdrop_with(state, "nasa-earth-night");
+}
+fn backdrop_eso_milky_way(state: &mut AppState) {
+    backdrop_with(state, "eso-milky-way");
+}
+fn backdrop_rubin_milky_way(state: &mut AppState) {
+    backdrop_with(state, "rubin-milky-way");
+}
+
+fn context_submenus_with(state: &mut AppState, open: Option<&str>) {
+    files(state);
+    let root = fixture("files");
+    state
+        .files_pane_mut()
+        .files_mut()
+        .selection
+        .select_only(&root.join("projects"));
+    state.sync_shell();
+    let mut menu = crate::views::shell::keys::context_menu_model(state);
+    menu.open_submenu = open.map(str::to_owned);
+    state
+        .shell
+        .overlays
+        .open_menu(menu, Some((520.0, 90.0)), Some("files/details".into()));
+}
+
+fn context_submenus(state: &mut AppState) {
+    context_submenus_with(state, None);
+}
+
+fn context_submenu_open(state: &mut AppState) {
+    context_submenus_with(state, Some("folder-color"));
+}
+
+fn settings_colors_swatches(state: &mut AppState) {
+    use crate::views::shell::preferences::{SettingsTab, switch_tab};
+    preferences(state);
+    switch_tab(state, SettingsTab::Colors);
+}
+
+fn settings_icon_style(state: &mut AppState) {
+    preferences(state);
+}
+
+fn sidebar_icons_with(state: &mut AppState, style: dalil_core::config::sidebar::SidebarIconStyle) {
+    sidebar_normal(state);
+    state.shell.sidebar.icon_style = style;
+    for sec in &mut state.shell.sidebar.sections {
+        sec.collapsed = false;
+    }
+    state.sync_shell();
+    state.shell.sidebar.icon_style = style;
+    for sec in &mut state.shell.sidebar.sections {
+        sec.collapsed = false;
+    }
+}
+
+fn sidebar_icons_classic(state: &mut AppState) {
+    sidebar_icons_with(
+        state,
+        dalil_core::config::sidebar::SidebarIconStyle::Classic,
+    );
+}
+fn sidebar_icons_symbols(state: &mut AppState) {
+    sidebar_icons_with(
+        state,
+        dalil_core::config::sidebar::SidebarIconStyle::Symbols,
+    );
+}
+fn sidebar_icons_outline(state: &mut AppState) {
+    sidebar_icons_with(
+        state,
+        dalil_core::config::sidebar::SidebarIconStyle::Outline,
+    );
+}
+fn sidebar_icons_filled(state: &mut AppState) {
+    sidebar_icons_with(state, dalil_core::config::sidebar::SidebarIconStyle::Filled);
+}
+fn sidebar_icons_rounded(state: &mut AppState) {
+    sidebar_icons_with(
+        state,
+        dalil_core::config::sidebar::SidebarIconStyle::Rounded,
+    );
+}
+fn sidebar_icons_minimal(state: &mut AppState) {
+    sidebar_icons_with(
+        state,
+        dalil_core::config::sidebar::SidebarIconStyle::Minimal,
+    );
+}
+fn sidebar_icons_crescent(state: &mut AppState) {
+    sidebar_icons_with(
+        state,
+        dalil_core::config::sidebar::SidebarIconStyle::Crescent,
+    );
+}
+
 fn sidebar_rail(state: &mut AppState) {
     let root = showcase(state, Appearance::DalilGold);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.shell.sidebar.density = dalil_core::config::sidebar::SidebarDensity::IconsOnly;
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
     state.sync_shell();
@@ -1612,7 +1847,12 @@ fn sidebar_rail(state: &mut AppState) {
 
 fn folder_icons_settings(state: &mut AppState) {
     let root = showcase(state, Appearance::DalilGold);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Crescent, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Crescent,
+        true,
+    );
     if let Some(cfg) = state.config.as_mut() {
         cfg.config_mut().appearance.theme = dalil_core::config::Theme::DalilGold;
         cfg.config_mut().appearance.folder_color = Some("#F3B953".into());
@@ -1626,13 +1866,23 @@ fn folder_icons_settings(state: &mut AppState) {
 
 fn folder_crescent_on(state: &mut AppState) {
     let root = showcase(state, Appearance::DalilGold);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn folder_crescent_off(state: &mut AppState) {
     let root = showcase(state, Appearance::DalilGold);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, false);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        false,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
@@ -1662,7 +1912,12 @@ fn folder_styles(state: &mut AppState) {
 
 fn arabic_rtl(state: &mut AppState) {
     let root = showcase(state, Appearance::DalilGold);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     if let Some(cfg) = state.config.as_mut() {
         cfg.config_mut().general.language = dalil_core::config::Language::Ar;
     }
@@ -1676,199 +1931,364 @@ fn arabic_rtl(state: &mut AppState) {
 
 fn theme_system(state: &mut AppState) {
     let root = showcase(state, Appearance::Mocha);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_mocha(state: &mut AppState) {
     let root = showcase(state, Appearance::Mocha);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_dalil_gold(state: &mut AppState) {
     let root = showcase(state, Appearance::DalilGold);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_latte(state: &mut AppState) {
     let root = showcase(state, Appearance::Latte);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_dracula(state: &mut AppState) {
     let root = showcase(state, Appearance::Dracula);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_nord(state: &mut AppState) {
     let root = showcase(state, Appearance::Nord);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_tokyo_night(state: &mut AppState) {
     let root = showcase(state, Appearance::TokyoNight);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_rose_pine(state: &mut AppState) {
     let root = showcase(state, Appearance::RosePine);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_gruvbox(state: &mut AppState) {
     let root = showcase(state, Appearance::Gruvbox);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_dark(state: &mut AppState) {
     let root = showcase(state, Appearance::Dark);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_dark_gray(state: &mut AppState) {
     let root = showcase(state, Appearance::DarkGray);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_light(state: &mut AppState) {
     let root = showcase(state, Appearance::Light);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_yaru_dark(state: &mut AppState) {
     let root = showcase(state, Appearance::YaruDark);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_yaru_light(state: &mut AppState) {
     let root = showcase(state, Appearance::YaruLight);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_frappe(state: &mut AppState) {
     let root = showcase(state, Appearance::Frappe);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_macchiato(state: &mut AppState) {
     let root = showcase(state, Appearance::Macchiato);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_rose_pine_moon(state: &mut AppState) {
     let root = showcase(state, Appearance::RosePineMoon);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_rose_pine_dawn(state: &mut AppState) {
     let root = showcase(state, Appearance::RosePineDawn);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_solarized_dark(state: &mut AppState) {
     let root = showcase(state, Appearance::SolarizedDark);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_solarized_light(state: &mut AppState) {
     let root = showcase(state, Appearance::SolarizedLight);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_one_dark(state: &mut AppState) {
     let root = showcase(state, Appearance::OneDark);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_ayu_mirage(state: &mut AppState) {
     let root = showcase(state, Appearance::AyuMirage);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_ayu_light(state: &mut AppState) {
     let root = showcase(state, Appearance::AyuLight);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_material_ocean(state: &mut AppState) {
     let root = showcase(state, Appearance::MaterialOcean);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_everforest(state: &mut AppState) {
     let root = showcase(state, Appearance::Everforest);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_kanagawa(state: &mut AppState) {
     let root = showcase(state, Appearance::Kanagawa);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_nightfox(state: &mut AppState) {
     let root = showcase(state, Appearance::Nightfox);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_monokai(state: &mut AppState) {
     let root = showcase(state, Appearance::Monokai);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_night_owl(state: &mut AppState) {
     let root = showcase(state, Appearance::NightOwl);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_github_dark(state: &mut AppState) {
     let root = showcase(state, Appearance::GitHubDark);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_github_light(state: &mut AppState) {
     let root = showcase(state, Appearance::GitHubLight);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_synthwave(state: &mut AppState) {
     let root = showcase(state, Appearance::Synthwave);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
 fn theme_cobalt(state: &mut AppState) {
     let root = showcase(state, Appearance::Cobalt);
-    scene_config(state, &root, dalil_core::config::FolderIconStyle::Classic, true);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Classic,
+        true,
+    );
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
 }
 
@@ -1954,7 +2374,14 @@ mod tests {
 /// with the Places sidebar rebuilt from the fixture home.
 fn medium_fixture(state: &mut AppState) -> (PathBuf, Vec<PathBuf>) {
     let root = fixture("medium");
-    for name in ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"] {
+    for name in [
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Music",
+        "Pictures",
+        "Videos",
+    ] {
         let _ = std::fs::create_dir_all(root.join(name));
     }
     let _ = std::fs::write(root.join("notes.txt"), b"hello dalil\n");
@@ -1986,11 +2413,7 @@ fn medium_fixture(state: &mut AppState) -> (PathBuf, Vec<PathBuf>) {
 
 fn medium_preview(state: &mut AppState) {
     let (root, siblings) = medium_fixture(state);
-    crate::views::shell::dalil_medium::scene_preview(
-        state,
-        &root.join("bundle.zip"),
-        siblings,
-    );
+    crate::views::shell::dalil_medium::scene_preview(state, &root.join("bundle.zip"), siblings);
 }
 
 fn medium_palette(state: &mut AppState) {
@@ -2084,7 +2507,10 @@ fn other_pane_menu(state: &mut AppState) {
             right.clone(),
             entries_of(&right, &["notes.txt", "photo.png", "archive.zip"]),
         );
-        files.files_mut().selection.select_only(&right.join("notes.txt"));
+        files
+            .files_mut()
+            .selection
+            .select_only(&right.join("notes.txt"));
         files.set_focused(true);
         state.files.insert(pane, files);
         state.refresh_pane_content(pane);

@@ -637,8 +637,41 @@ pub(super) fn pane_content(
         .key(format!("pane/{}/content", pane.id))
         .w_full()
         .grow(1.0)
-        .min_h(0.0)
-        .child(body);
+        .min_h(0.0);
+    // Built-in premium dark backdrop behind the folders only; the sidebar
+    // keeps its distinct gray surface. The Darkness dim sits between the
+    // backdrop and the folders so names and colors stay fully clear.
+    let builtin = s
+        .active_backdrop()
+        .and_then(|backdrop| crate::backdrops::full(backdrop.id).map(|px| (backdrop, px)));
+    if let Some((backdrop, pixels)) = builtin {
+        content = content.child(
+            el().key(format!("pane/{}/backdrop", pane.id))
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .pixels_fit(pixels, rune::SurfaceFit::Fill)
+                .paint_order(-5)
+                .a11y_hidden(),
+        );
+        let _ = backdrop;
+    }
+    {
+        // Darkness dim also covers a custom/folder image backdrop.
+        let darkness = f32::from(s.backdrop_darkness()) / 100.0;
+        if darkness > 0.0 && (builtin.is_some() || s.backdrop_pixels.is_some()) {
+            content = content.child(
+                el().key(format!("pane/{}/backdrop-dim", pane.id))
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .fill(
+                        theme::Color::from_hex("#000000")
+                            .with_alpha((darkness * 255.0) as u8)
+                            .ink(),
+                    )
+                    .paint_order(-4)
+                    .a11y_hidden(),
+            );
+        }
+    }
+    let mut content = content.child(body);
     if !theme::custom().translucent() {
         content = content.fill(p.bg.ink());
     }
@@ -652,11 +685,9 @@ pub(super) fn pane_content(
         }
         open_context_menu(s, Some((press.x, press.y)), tx);
     });
-    let icons = s
-        .files
-        .get(&dalil_core::PaneId(pane_id))
-        .is_some_and(|files| files.mode() == dalil_core::ViewMode::Grid);
-    if icons {
+    {
+        // Ctrl+wheel zooms in every view mode; the level is saved and
+        // applies to all folders.
         content = content.on_wheel(|s: &mut AppState, wheel: rune::WheelEvent, _tx| {
             let mods = wheel.mods;
             if !(mods.ctrl || mods.cmd) || mods.alt || mods.shift {

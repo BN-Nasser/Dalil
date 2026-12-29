@@ -79,7 +79,9 @@ impl FileManager1 {
         }
     }
     fn paths(uris: &[String]) -> Vec<PathBuf> {
-        uris.iter().filter_map(|uri| file_uri_to_path(uri)).collect()
+        uris.iter()
+            .filter_map(|uri| file_uri_to_path(uri))
+            .collect()
     }
 }
 
@@ -174,9 +176,8 @@ impl PortalBackend {
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let name = option_string(&options, "current_name")
             .or_else(|| {
-                option_path(&options, "current_file").and_then(|path| {
-                    path.file_name().map(|n| n.to_string_lossy().into_owned())
-                })
+                option_path(&options, "current_file")
+                    .and_then(|path| path.file_name().map(|n| n.to_string_lossy().into_owned()))
             })
             .unwrap_or_default();
         self.route(
@@ -258,8 +259,9 @@ impl PortalBackend {
         } else {
             title
         };
-        let current_folder = option_path(&options, "current_folder")
-            .or_else(|| option_path(&options, "current_file").and_then(|p| p.parent().map(|p| p.to_path_buf())));
+        let current_folder = option_path(&options, "current_folder").or_else(|| {
+            option_path(&options, "current_file").and_then(|p| p.parent().map(|p| p.to_path_buf()))
+        });
         let request = PickRequestData {
             mode,
             title,
@@ -347,8 +349,7 @@ impl PortalBackend {
             return false;
         };
         let exe = std::fs::read_link(format!("/proc/{pid}/exe")).unwrap_or_else(|_| {
-            let comm = std::fs::read_to_string(format!("/proc/{pid}/comm"))
-                .unwrap_or_default();
+            let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
             PathBuf::from(comm.trim())
         });
         picker_listed(&exe, &self.picker_apps)
@@ -437,8 +438,7 @@ fn option_paths(options: &HashMap<String, OwnedVariant>, key: &str) -> Vec<PathB
         .into_iter()
         .filter_map(|bytes| {
             let bytes: Vec<u8> = bytes.into_iter().take_while(|byte| *byte != 0).collect();
-            (!bytes.is_empty())
-                .then(|| PathBuf::from(String::from_utf8_lossy(&bytes).into_owned()))
+            (!bytes.is_empty()).then(|| PathBuf::from(String::from_utf8_lossy(&bytes).into_owned()))
         })
         .collect()
 }
@@ -521,7 +521,12 @@ pub fn start_service(
 
     let request = |name: &str, flags: RequestNameFlags| {
         zbus::block_on(connection.request_name_with_flags(name, flags))
-            .map(|reply| matches!(reply, RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner))
+            .map(|reply| {
+                matches!(
+                    reply,
+                    RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner
+                )
+            })
             .unwrap_or(false)
     };
     // FileManager1: take over when the previous owner allows replacement
@@ -647,10 +652,9 @@ mod tests {
         }
 
         // Portal OpenFile from a listed app: owner answers, caller gets URIs.
-        let handle = OwnedObjectPath::try_from(
-            "/org/freedesktop/portal/desktop/request/1_99/token1",
-        )
-        .unwrap();
+        let handle =
+            OwnedObjectPath::try_from("/org/freedesktop/portal/desktop/request/1_99/token1")
+                .unwrap();
         let options: HashMap<String, OwnedVariant> = HashMap::from([(
             "multiple".to_owned(),
             OwnedVariant::try_from(Variant::from(true)).unwrap(),

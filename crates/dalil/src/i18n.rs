@@ -1,9 +1,9 @@
 //! Internationalization: catalog loading, locale negotiation and translation helpers.
 //!
 //! The catalogs live at the repository root in `locales/` and are compiled into the
-//! binary by `rust-i18n` (see `docs/i18n.md`). Arabic is the app default
-//! (Mohamed's rule) with full RTL layout via Rune `Direction::Rtl`; English
-//! is the fallback catalog and Spanish ships too.
+//! binary by `rust-i18n` (see `docs/i18n.md`). English is the app default
+//! (Mohamed's rule, 2026-12-29); Arabic ships with full RTL layout via Rune
+//! `Direction::Rtl` and Spanish ships too.
 //!
 //! - [`init`] picks the initial locale: `DALIL_LANG` > the configured setting >
 //!   the system locale > English.
@@ -20,8 +20,8 @@ rust_i18n::i18n!("../../locales", fallback = "en");
 #[cfg(test)]
 pub const SUPPORTED_LOCALES: [Locale; 3] = [Locale::Ar, Locale::En, Locale::Es];
 
-/// Arabic is the app default; English remains the catalog fallback.
-pub const DEFAULT_LOCALE: Locale = Locale::Ar;
+/// English is the app default and the catalog fallback.
+pub const DEFAULT_LOCALE: Locale = Locale::En;
 
 /// Developer override for the active language (wins over the config file).
 pub const LANGUAGE_ENV: &str = "DALIL_LANG";
@@ -29,10 +29,10 @@ pub const LANGUAGE_ENV: &str = "DALIL_LANG";
 /// A language shipped in v1. Tags are BCP 47; region variants are out of scope.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Locale {
-    /// Arabic (default, RTL).
-    #[default]
+    /// Arabic (RTL).
     Ar,
-    /// English, the source language.
+    /// English, the source language and the default.
+    #[default]
     En,
     /// Spanish.
     Es,
@@ -82,8 +82,8 @@ pub fn env_locale() -> Option<Locale> {
 
 /// Resolve the startup locale from the setting (`"system"`, `"en"`, `"es"` or unset).
 pub fn negotiate(setting: Option<&str>) -> Locale {
-    // Arabic is the default even on a non-Arabic system locale; an explicit
-    // setting or DALIL_LANG wins.
+    // English is the default; an explicit setting or DALIL_LANG wins, and a
+    // saved language choice is kept.
     env_locale()
         .or_else(|| setting.and_then(Locale::from_tag))
         .unwrap_or(DEFAULT_LOCALE)
@@ -256,7 +256,7 @@ mod tests {
         );
         assert_eq!(
             en.len(),
-            1015,
+            1065,
             "the catalogs include KDE Connect, throw, folder size, drag count, group-by-kind, search category, clean, duplicates, bookmark, custom sidebar, sidebar customization, tags, recents, conflict option, multi-pane layout, command bar, photos and columns views, color theme, window opacity, drawer, updates, undo history, journal recovery, phase B3 hard/platform (connect/drive/picker/console/default manager) and symlink/other-pane keys"
         );
 
@@ -381,6 +381,7 @@ mod tests {
         assert_eq!(Locale::from_tag("ar-EG"), Some(Locale::Ar));
         assert!(Locale::Ar.is_rtl());
         assert_eq!(Locale::default(), DEFAULT_LOCALE);
+        assert_eq!(DEFAULT_LOCALE, Locale::En, "English is the default");
     }
 
     #[test]

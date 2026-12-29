@@ -228,9 +228,15 @@ pub fn open_all_bookmarks_menu(s: &mut AppState, point: (f32, f32), trigger: Str
             .arg(SECTION_ID),
     ];
     tx.focus_when_shown("menu/add-bookmark", true);
-    s.shell
-        .overlays
-        .open_menu(MenuView { title: None, items }, Some(point), Some(trigger));
+    s.shell.overlays.open_menu(
+        MenuView {
+            title: None,
+            items,
+            open_submenu: None,
+        },
+        Some(point),
+        Some(trigger),
+    );
 }
 
 /// Open the context menu for a bookmark collection row in the sidebar.
@@ -260,9 +266,15 @@ pub fn open_collection_menu(
         },
     ];
     tx.focus_when_shown("menu/add-bookmark", true);
-    s.shell
-        .overlays
-        .open_menu(MenuView { title: None, items }, Some(point), Some(trigger));
+    s.shell.overlays.open_menu(
+        MenuView {
+            title: None,
+            items,
+            open_submenu: None,
+        },
+        Some(point),
+        Some(trigger),
+    );
 }
 
 /// Open the Add Bookmark modal dialog, pre-filling the active collection if any.

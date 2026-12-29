@@ -570,10 +570,23 @@ mod tests {
     fn named_icons_are_wide_and_rasterize() {
         assert_eq!(super::super::type_icons_named::NAMED_ICON_COUNT, 273);
         for name in [
-            "main.rs", "app.py", "Dockerfile", "Cargo.toml", "song.mp3", "clip.mp4",
+            "main.rs",
+            "app.py",
+            "Dockerfile",
+            "Cargo.toml",
+            "song.mp3",
+            "clip.mp4",
             // Phase B3 additions (273 named = 301 drawings with categories).
-            "main.f90", "photo.webp", "photo.heic", "Jenkinsfile", "flake.nix",
-            "game.uasset", "schema.graphql", "main.zig", "photo.cr2", "build.sbt",
+            "main.f90",
+            "photo.webp",
+            "photo.heic",
+            "Jenkinsfile",
+            "flake.nix",
+            "game.uasset",
+            "schema.graphql",
+            "main.zig",
+            "photo.cr2",
+            "build.sbt",
         ] {
             let icon = TypeIcon::of(&entry(name, None));
             assert!(matches!(icon, TypeIcon::Named(..)), "{name} -> {icon:?}");
@@ -595,16 +608,8 @@ mod tests {
             ("Makefile", None, "makefile"),
             ("entrega.7z", None, "archive-7z"),
             ("faro.epub", Some("application/epub+zip"), "ebook"),
-            (
-                "editor.exe",
-                Some("application/x-msdownload"),
-                "windows",
-            ),
-            (
-                "driver.dll",
-                Some("application/x-msdownload"),
-                "windows",
-            ),
+            ("editor.exe", Some("application/x-msdownload"), "windows"),
+            ("driver.dll", Some("application/x-msdownload"), "windows"),
             ("main.ts", None, "typescript"),
             ("main.ts", Some("text/typescript"), "typescript"),
             ("tele.ts", Some("video/mp2t"), "typescript"),

@@ -27,7 +27,9 @@ use rune_kit::ScrollBar as _;
 use super::{MenuCmd, MenuItemView};
 use crate::i18n::{self, t, t_args};
 use crate::state::AppState;
-use crate::theme::{self, TYPE_BODY, TYPE_BODY_MEDIUM, TYPE_CAPTION, TYPE_MICRO, TYPE_MONO, TYPE_SMALL};
+use crate::theme::{
+    self, TYPE_BODY, TYPE_BODY_MEDIUM, TYPE_CAPTION, TYPE_MICRO, TYPE_MONO, TYPE_SMALL,
+};
 use crate::views::sidebar::{SidebarGlyph, SidebarRowView, SidebarSectionView};
 use crate::views::{Ink, glyph, icons, txt};
 
@@ -244,8 +246,7 @@ pub fn preview_step(s: &mut AppState, delta: isize) {
     if state.siblings.is_empty() {
         return;
     }
-    let next = (state.index as isize + delta)
-        .clamp(0, state.siblings.len() as isize - 1) as usize;
+    let next = (state.index as isize + delta).clamp(0, state.siblings.len() as isize - 1) as usize;
     if next == state.index {
         return;
     }
@@ -630,9 +631,7 @@ pub fn rebuild_places(s: &mut AppState) {
             continue;
         }
         let detail = match place.key.as_str() {
-            "downloads" if badges.downloads_recent > 0 => {
-                Some(badges.downloads_recent.to_string())
-            }
+            "downloads" if badges.downloads_recent > 0 => Some(badges.downloads_recent.to_string()),
             _ => None,
         };
         rows.push(SidebarRowView {
@@ -797,7 +796,11 @@ pub fn palette_commands(s: &AppState) -> Vec<(String, String, Option<&'static st
         ("share-lan".into(), t("medium.share_lan"), None),
         ("recent-files".into(), t("medium.recent_files"), None),
         ("media".into(), t("medium.media"), None),
-        ("new-folder".into(), t("ops.new_folder"), Some("Ctrl+Shift+N")),
+        (
+            "new-folder".into(),
+            t("ops.new_folder"),
+            Some("Ctrl+Shift+N"),
+        ),
         ("new-file".into(), t("ops.new_file"), Some("Ctrl+Alt+N")),
         ("terminal".into(), t("ops.open_terminal"), Some("F4")),
         ("starred".into(), t("easy.starred"), None),
@@ -809,7 +812,11 @@ pub fn palette_commands(s: &AppState) -> Vec<(String, String, Option<&'static st
         ("properties".into(), t("ops.properties"), Some("Alt+Enter")),
         ("settings".into(), t("app.settings"), Some("F1")),
         ("connect-server".into(), t("hard.connect_server"), None),
-        ("embedded-terminal".into(), t("hard.terminal_panel"), Some("F12")),
+        (
+            "embedded-terminal".into(),
+            t("hard.terminal_panel"),
+            Some("F12"),
+        ),
         ("create-symlink".into(), t("ops.create_symlink"), None),
         (
             "copy-other-pane".into(),
@@ -884,19 +891,20 @@ pub fn context_entries(s: &AppState, selection: usize, cursor_dir: bool) -> Vec<
     if selection == 0 {
         // Background menu: templates, palette, share current folder.
         let templates = medium::list_templates(&home(s));
-        for template in templates.iter().take(12) {
-            let name = template
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            items.push(
-                entry(
-                    &format!("template-{name}"),
-                    format!("{}: {name}", t("medium.templates")),
-                    MenuCmd::TemplateNew,
-                )
-                .arg(template.display().to_string()),
-            );
+        let children: Vec<MenuItemView> = templates
+            .iter()
+            .take(12)
+            .map(|template| {
+                let name = template
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                entry(&format!("template-{name}"), name, MenuCmd::TemplateNew)
+                    .arg(template.display().to_string())
+            })
+            .collect();
+        if !children.is_empty() {
+            items.push(MenuItemView::new("templates", t("medium.templates")).submenu(children));
         }
         items.push(entry("share-lan", t("medium.share_lan"), MenuCmd::ShareLan));
         if s.medium.share.is_some() {
@@ -923,9 +931,7 @@ pub fn context_entries(s: &AppState, selection: usize, cursor_dir: bool) -> Vec<
         false,
         MenuCmd::Preview,
     ));
-    let all_archives = selected
-        .iter()
-        .all(|p| medium::archive_format(p).is_some());
+    let all_archives = selected.iter().all(|p| medium::archive_format(p).is_some());
     if all_archives {
         items.push(entry(
             "extract-here",
@@ -959,15 +965,19 @@ pub fn context_entries(s: &AppState, selection: usize, cursor_dir: bool) -> Vec<
     if selection == 1
         && let Some(path) = selected.first()
     {
-        for target in medium::convert_targets(path) {
-            items.push(
+        let children: Vec<MenuItemView> = medium::convert_targets(path)
+            .into_iter()
+            .map(|target| {
                 entry(
                     &format!("convert-{target}"),
-                    format!("{} .{target}", t("medium.convert_to")),
+                    format!(".{target}"),
                     MenuCmd::ConvertTo,
                 )
-                .arg(target.to_owned()),
-            );
+                .arg(target.to_owned())
+            })
+            .collect();
+        if !children.is_empty() {
+            items.push(MenuItemView::new("convert-to", t("medium.convert_to")).submenu(children));
         }
         if matches!(
             medium::preview_kind(path),
@@ -985,18 +995,10 @@ pub fn context_entries(s: &AppState, selection: usize, cursor_dir: bool) -> Vec<
         .filter(|p| medium::extension_of(p) == "pdf")
         .count();
     if pdf_count >= 2 {
-        items.push(entry(
-            "pdf-merge",
-            t("medium.pdf_merge"),
-            MenuCmd::PdfMerge,
-        ));
+        items.push(entry("pdf-merge", t("medium.pdf_merge"), MenuCmd::PdfMerge));
     }
     if pdf_count >= 1 && pdf_count == selection {
-        items.push(entry(
-            "pdf-split",
-            t("medium.pdf_split"),
-            MenuCmd::PdfSplit,
-        ));
+        items.push(entry("pdf-split", t("medium.pdf_split"), MenuCmd::PdfSplit));
         items.push(entry(
             "pdf-compress",
             t("medium.pdf_compress"),
@@ -1005,17 +1007,27 @@ pub fn context_entries(s: &AppState, selection: usize, cursor_dir: bool) -> Vec<
     }
     // Custom actions matching the selection + editor.
     if let Some(file) = s.config.as_ref() {
-        for (index, action) in file.config().custom_actions.actions.iter().enumerate() {
-            if selected.iter().all(|p| action.matches(p)) {
-                items.push(
-                    entry(
-                        &format!("custom-action-{index}"),
-                        action.name.clone(),
-                        MenuCmd::CustomActionRun,
-                    )
-                    .arg(index.to_string()),
-                );
-            }
+        let children: Vec<MenuItemView> = file
+            .config()
+            .custom_actions
+            .actions
+            .iter()
+            .enumerate()
+            .filter(|(_, action)| selected.iter().all(|p| action.matches(p)))
+            .map(|(index, action)| {
+                entry(
+                    &format!("custom-action-{index}"),
+                    action.name.clone(),
+                    MenuCmd::CustomActionRun,
+                )
+                .arg(index.to_string())
+            })
+            .collect();
+        if !children.is_empty() {
+            items.push(
+                MenuItemView::new("custom-actions-run", t("medium.custom_actions_menu"))
+                    .submenu(children),
+            );
         }
     }
     items.push(entry(
@@ -1024,15 +1036,15 @@ pub fn context_entries(s: &AppState, selection: usize, cursor_dir: bool) -> Vec<
         MenuCmd::CustomActions,
     ));
     // Send To.
-    for (index, (label, _)) in medium::send_to_targets(&home(s)).into_iter().enumerate() {
-        items.push(
-            entry(
-                &format!("send-to-{index}"),
-                format!("{} {label}", t("medium.send_to")),
-                MenuCmd::SendTo,
-            )
-            .arg(index.to_string()),
-        );
+    let children: Vec<MenuItemView> = medium::send_to_targets(&home(s))
+        .into_iter()
+        .enumerate()
+        .map(|(index, (label, _))| {
+            entry(&format!("send-to-{index}"), label, MenuCmd::SendTo).arg(index.to_string())
+        })
+        .collect();
+    if !children.is_empty() {
+        items.push(MenuItemView::new("send-to", t("medium.send_to")).submenu(children));
     }
     if cursor_dir {
         items.push(entry("share-lan", t("medium.share_lan"), MenuCmd::ShareLan));
@@ -1420,7 +1432,9 @@ pub(super) fn view(s: &AppState, appearance: theme::Appearance) -> El {
             .grow(1.0)
             .w_full()
             .min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
             .child(list)
             .scroll_bar_styled(p.scroll_bar_style())
     };
@@ -1436,13 +1450,11 @@ pub(super) fn view(s: &AppState, appearance: theme::Appearance) -> El {
 }
 
 fn panel(p: &theme::Palette, width: f32, content: El) -> El {
-    el()
-        .key("medium/overlay")
+    el().key("medium/overlay")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .center()
         .child(
-            el()
-                .key("medium/scrim")
+            el().key("medium/scrim")
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .fill(p.scrim.ink())
                 .on_press(|s: &mut AppState, _: &mut Tx| close_overlay(s)),
@@ -1592,11 +1604,7 @@ pub(super) fn overlay_view(s: &AppState, appearance: theme::Appearance) -> Optio
 }
 
 fn preview_overlay(s: &AppState, state: &PreviewState, p: &theme::Palette) -> El {
-    let path = state
-        .siblings
-        .get(state.index)
-        .cloned()
-        .unwrap_or_default();
+    let path = state.siblings.get(state.index).cloned().unwrap_or_default();
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -1610,18 +1618,16 @@ fn preview_overlay(s: &AppState, state: &PreviewState, p: &theme::Palette) -> El
         .child(overlay_header(name, p));
     if let Some(pixels) = &state.pixels {
         let (w, h) = state.pixel_size;
-        let scale = (560.0 / w.max(1) as f32).min(380.0 / h.max(1) as f32).min(1.0);
+        let scale = (560.0 / w.max(1) as f32)
+            .min(380.0 / h.max(1) as f32)
+            .min(1.0);
         body = body.child(
-            row()
-                .w_full()
-                .center()
-                .child(
-                    el()
-                        .key("medium/preview-image")
-                        .size((w as f32 * scale).max(1.0), (h as f32 * scale).max(1.0))
-                        .radius(theme::RADIUS_MD)
-                        .pixels_fit(pixels, rune::SurfaceFit::Fit),
-                ),
+            row().w_full().center().child(
+                el().key("medium/preview-image")
+                    .size((w as f32 * scale).max(1.0), (h as f32 * scale).max(1.0))
+                    .radius(theme::RADIUS_MD)
+                    .pixels_fit(pixels, rune::SurfaceFit::Fit),
+            ),
         );
     }
     if !state.content.meta.is_empty() {
@@ -1646,7 +1652,11 @@ fn preview_overlay(s: &AppState, state: &PreviewState, p: &theme::Palette) -> El
         for line in state.content.lines.iter().take(300) {
             lines = lines.child(
                 txt(
-                    if line.is_empty() { " ".to_owned() } else { line.clone() },
+                    if line.is_empty() {
+                        " ".to_owned()
+                    } else {
+                        line.clone()
+                    },
                     TYPE_MONO,
                     p.text_primary.ink(),
                 )
@@ -1658,7 +1668,9 @@ fn preview_overlay(s: &AppState, state: &PreviewState, p: &theme::Palette) -> El
                 .w_full()
                 .max_h(380.0)
                 .min_h(0.0)
-                .scroll(ScrollSpec { stick_bottom: false })
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
                 .child(lines)
                 .scroll_bar_styled(p.scroll_bar_style()),
         );
@@ -1680,7 +1692,11 @@ fn preview_overlay(s: &AppState, state: &PreviewState, p: &theme::Palette) -> El
                 preview_step(s, 1)
             }))
             .child(el().grow(1.0))
-            .child(txt(t("medium.preview_hint"), TYPE_MICRO, p.text_muted.ink())),
+            .child(txt(
+                t("medium.preview_hint"),
+                TYPE_MICRO,
+                p.text_muted.ink(),
+            )),
     );
     let _ = s;
     panel(p, 640.0, body)
@@ -1688,7 +1704,10 @@ fn preview_overlay(s: &AppState, state: &PreviewState, p: &theme::Palette) -> El
 
 fn bulk_overlay(state: &BulkState, p: &theme::Palette) -> El {
     let plan = medium::plan_bulk_rename(&state.paths, &bulk_spec(state));
-    let changed = plan.iter().filter(|i| i.changed && i.problem.is_none()).count();
+    let changed = plan
+        .iter()
+        .filter(|i| i.changed && i.problem.is_none())
+        .count();
     let problems = plan.iter().filter(|i| i.problem.is_some()).count();
     let mut preview = col().key("medium/bulk-preview").w_full().gap(2.0);
     for item in plan.iter().take(12) {
@@ -1707,9 +1726,7 @@ fn bulk_overlay(state: &BulkState, p: &theme::Palette) -> El {
         } else {
             p.text_secondary.ink()
         };
-        preview = preview.child(
-            txt(format!("{from}  →  {to}"), TYPE_MONO, color).truncate(),
-        );
+        preview = preview.child(txt(format!("{from}  →  {to}"), TYPE_MONO, color).truncate());
     }
     let content = col()
         .key("medium/bulk")
@@ -1721,12 +1738,16 @@ fn bulk_overlay(state: &BulkState, p: &theme::Palette) -> El {
         .child(
             row()
                 .gap(8.0)
-                .child(text_field("medium/bulk-find", t("medium.bulk_find"), p, &state.find, |s| {
-                    match &mut s.medium.overlay {
+                .child(text_field(
+                    "medium/bulk-find",
+                    t("medium.bulk_find"),
+                    p,
+                    &state.find,
+                    |s| match &mut s.medium.overlay {
                         Some(Overlay::Bulk(state)) => Some(&mut state.find),
                         _ => None,
-                    }
-                }))
+                    },
+                ))
                 .child(text_field(
                     "medium/bulk-replace",
                     t("medium.bulk_replace"),
@@ -1891,16 +1912,22 @@ fn actions_overlay(
                 .w_full()
                 .max_h(220.0)
                 .min_h(0.0)
-                .scroll(ScrollSpec { stick_bottom: false })
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
                 .child(list)
                 .scroll_bar_styled(p.scroll_bar_style()),
         )
-        .child(text_field("medium/action-name", t("medium.action_name"), p, name, |s| {
-            match &mut s.medium.overlay {
+        .child(text_field(
+            "medium/action-name",
+            t("medium.action_name"),
+            p,
+            name,
+            |s| match &mut s.medium.overlay {
                 Some(Overlay::Actions { name, .. }) => Some(name),
                 _ => None,
-            }
-        }))
+            },
+        ))
         .child(text_field(
             "medium/action-command",
             t("medium.action_command"),
@@ -1986,9 +2013,7 @@ fn palette_overlay(s: &AppState, query: &rune::TextEdit, p: &theme::Palette) -> 
                 .focusable(true)
                 .role("button")
                 .label(label.clone())
-                .on_press(move |s: &mut AppState, tx: &mut Tx| {
-                    run_palette_command(s, &id, tx)
-                })
+                .on_press(move |s: &mut AppState, tx: &mut Tx| run_palette_command(s, &id, tx))
                 .child(
                     txt(label.clone(), TYPE_BODY, p.text_primary.ink())
                         .grow(1.0)
@@ -2070,7 +2095,11 @@ fn share_overlay(s: &AppState, p: &theme::Palette) -> El {
                 .border(1.0, p.border.ink())
                 .child(txt(url, TYPE_MONO, p.accent.ink()).truncate()),
         )
-        .child(txt(t("medium.share_warning"), TYPE_SMALL, p.warning.ink()).w_full().wrap())
+        .child(
+            txt(t("medium.share_warning"), TYPE_SMALL, p.warning.ink())
+                .w_full()
+                .wrap(),
+        )
         .child(
             row()
                 .gap(8.0)
@@ -2145,7 +2174,14 @@ mod tests {
     fn places_section_builds_with_rows_and_badges() {
         let home = std::env::temp_dir().join(format!("dalil-places-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
-        for name in ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"] {
+        for name in [
+            "Desktop",
+            "Documents",
+            "Downloads",
+            "Music",
+            "Pictures",
+            "Videos",
+        ] {
             std::fs::create_dir_all(home.join(name)).unwrap();
         }
         std::fs::write(home.join("Downloads/fresh.txt"), "x").unwrap();
@@ -2173,8 +2209,11 @@ mod tests {
             .expect("downloads row");
         assert_eq!(downloads.detail.as_deref(), Some("1"));
         // bring_to_front keeps places right after favorites in top_order too.
-        state.shell.sidebar.top_order =
-            vec!["custom:favorites".into(), "bookmarks".into(), "devices".into()];
+        state.shell.sidebar.top_order = vec![
+            "custom:favorites".into(),
+            "bookmarks".into(),
+            "devices".into(),
+        ];
         super::super::dalil_easy::bring_to_front(&mut state);
         assert_eq!(state.shell.sidebar.top_order[1], PLACES_SECTION_ID);
     }
@@ -2183,7 +2222,13 @@ mod tests {
     fn palette_commands_cover_medium_group() {
         let state = AppState::default();
         let commands = palette_commands(&state);
-        for id in ["preview", "bulk-rename", "share-lan", "media", "recent-files"] {
+        for id in [
+            "preview",
+            "bulk-rename",
+            "share-lan",
+            "media",
+            "recent-files",
+        ] {
             assert!(commands.iter().any(|(c, _, _)| c == id), "{id}");
         }
     }

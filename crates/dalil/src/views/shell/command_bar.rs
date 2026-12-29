@@ -249,7 +249,11 @@ pub(super) fn menu_model(kind: CommandMenu, sel: CommandSelection) -> MenuView {
             ),
         ],
     };
-    MenuView { title: None, items }
+    MenuView {
+        title: None,
+        items,
+        open_submenu: None,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

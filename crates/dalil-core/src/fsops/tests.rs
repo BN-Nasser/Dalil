@@ -1205,8 +1205,8 @@ fn symlinks_allowed(root: &Path) -> bool {
     let probe = root.join(".dalil-link-probe");
     let target = root.join(".dalil-link-probe-target");
     let _ = fs::write(&target, b"x");
-    let made = super::symlink::create_link(Path::new(".dalil-link-probe-target"), &probe, false)
-        .is_ok();
+    let made =
+        super::symlink::create_link(Path::new(".dalil-link-probe-target"), &probe, false).is_ok();
     let _ = fs::remove_file(&probe);
     let _ = fs::remove_file(&target);
     made
@@ -1236,7 +1236,10 @@ fn creates_a_relative_link_beside_a_file() {
     assert!(run.outcome.errors.is_empty());
     let link = root.path().join("notes (link).txt");
     assert!(
-        fs::symlink_metadata(&link).unwrap().file_type().is_symlink(),
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
         "a real symlink exists beside the source"
     );
     assert_eq!(
@@ -1395,7 +1398,10 @@ fn symlink_creation_is_journaled_and_undoable() {
         &mut ctx,
     );
     assert_eq!(outcome.status, OpStatus::Completed);
-    assert!(!ctx.changes.is_empty(), "undo has the created link recorded");
+    assert!(
+        !ctx.changes.is_empty(),
+        "undo has the created link recorded"
+    );
 }
 
 // ---------------------------------------------------------------------------------------

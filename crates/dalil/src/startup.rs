@@ -108,12 +108,7 @@ pub fn start(s: &mut AppState) {
     let paths = s.paths.clone();
     let wake = s.wake.clone();
     match rune::task::spawn_reply("dalil-start", wake.clone(), move || {
-        load(
-            home,
-            paths,
-            wake,
-            crate::cli().positional.clone(),
-        )
+        load(home, paths, wake, crate::cli().positional.clone())
     }) {
         Ok(job) => s.launch = Some(job),
         Err(error) => failed(s, error.to_string()),

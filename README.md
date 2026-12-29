@@ -8,7 +8,7 @@
 
 <p align="center">
   A native file manager for Linux and Windows, built with Rust and Rune.<br>
-  Arabic-first (RTL by default), English and Spanish included.
+  English by default, with full Arabic RTL and Spanish included.
 </p>
 
 <p align="center">
@@ -55,11 +55,11 @@ and a persistent **pinned default view**: right-click any view
 icon to pin it for every folder and tab, on disk, across restarts.
 Automatic view picks by content when you unpin.
 
-**Arabic-first, fully mirrored.** Arabic is the default language with a
-complete RTL layout — sidebar, marquee selection, cascade panels, Photos
-wall and even the Throw-to-Trash game mirror correctly; file names and
-paths stay readable LTR islands. English and Spanish are one setting
-away. 1015 keys per catalog, Arabic plurals included.
+**English by default, Arabic fully mirrored.** The app starts in English;
+Arabic is one setting away with a complete RTL layout — sidebar, marquee
+selection, cascade panels, Photos wall and even the Throw-to-Trash game
+mirror correctly; file names and paths stay readable LTR islands. Spanish
+is included too, and your language choice is saved.
 
 **Make it yours.** 32 named themes plus System — every Lunar theme
 (Mocha, Dalil Gold, Latte, Dracula, Nord, Tokyo Night, Rosé Pine, Gruvbox),
@@ -157,8 +157,8 @@ There is **no Flatpak/Flathub build, by decision**.
 
 - No cost, no hosted backend, no shared accounts: cloud access goes
   through each user's own account (GNOME Online Accounts/GVfs).
-- Everything on GitHub is English; Arabic belongs in the app (default)
-  and on the website (`website/index.html`, local for now).
+- Everything on GitHub and the website is English; Arabic belongs in the
+  app, where it is one setting away (English is the default).
 - Nothing here updates from, or publishes to, the upstream Cajonera
   project. Upstream screenshots are never presented as Dalil; every
   screenshot above is a real Dalil capture.

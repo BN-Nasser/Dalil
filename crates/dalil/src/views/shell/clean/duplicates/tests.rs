@@ -287,11 +287,7 @@ fn a_changed_set_is_left_alone_and_the_user_is_told() {
     });
     let mut state = state_with(Vec::new());
     state.core = Some(
-        CoreHandle::start(
-            dalil_core::Config::default(),
-            std::sync::Arc::new(NoopWake),
-        )
-        .unwrap(),
+        CoreHandle::start(dalil_core::Config::default(), std::sync::Arc::new(NoopWake)).unwrap(),
     );
     let settle = |state: &mut AppState| {
         while state.clean.duplicates.is_scanning() || state.clean.duplicates.is_checking() {

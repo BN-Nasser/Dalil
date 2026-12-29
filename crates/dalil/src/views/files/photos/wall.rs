@@ -256,7 +256,12 @@ mod tests {
         assert_eq!(wall.step(2, Step::Left), None);
         // Rubber band over the first (rightmost) tile selects it, not its mirror.
         let t = wall.tiles[0];
-        let band = MarqueeRect { x: t.x, y: t.y, w: t.w, h: t.h };
+        let band = MarqueeRect {
+            x: t.x,
+            y: t.y,
+            w: t.w,
+            h: t.h,
+        };
         assert_eq!(wall.under(band).collect::<Vec<_>>(), vec![0]);
     }
 

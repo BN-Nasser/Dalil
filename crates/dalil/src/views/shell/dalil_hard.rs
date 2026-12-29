@@ -19,7 +19,9 @@ use rune_kit::ScrollBar as _;
 use super::{MenuCmd, MenuItemView};
 use crate::i18n::{t, t_args};
 use crate::state::AppState;
-use crate::theme::{self, TYPE_BODY, TYPE_BODY_MEDIUM, TYPE_CAPTION, TYPE_MICRO, TYPE_MONO, TYPE_SMALL};
+use crate::theme::{
+    self, TYPE_BODY, TYPE_BODY_MEDIUM, TYPE_CAPTION, TYPE_MICRO, TYPE_MONO, TYPE_SMALL,
+};
 use crate::views::sidebar::{SidebarGlyph, SidebarRowView, SidebarSectionView};
 use crate::views::{Ink, glyph, icons, txt};
 
@@ -303,7 +305,9 @@ fn start_service(s: &mut AppState) {
 
 pub fn refresh_default_manager(s: &mut AppState) {
     s.hard.previous_default = hard::read_previous_manager(&config_home(s));
-    spawn_job(s, || JobDone::CurrentDefault(hard::current_default_manager()));
+    spawn_job(s, || {
+        JobDone::CurrentDefault(hard::current_default_manager())
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -448,9 +452,7 @@ pub fn open_cloud_app(s: &mut AppState, name: &str) {
     spawn_job(s, move || {
         let brought =
             hard::hypr_bring_cloud_window(&app.name, app.wm_class.as_deref()).unwrap_or(false);
-        if !brought
-            && let Some((program, args)) = app.exec.split_first()
-        {
+        if !brought && let Some((program, args)) = app.exec.split_first() {
             let _ = std::process::Command::new(program)
                 .args(args)
                 .stdin(std::process::Stdio::null())
@@ -501,7 +503,10 @@ pub fn connect_uri(s: &mut AppState, uri: &str) {
     {
         s.push_toast(
             ToastLevel::Error,
-            t_args("hard.backend_missing", &[("scheme", address.scheme.clone())]),
+            t_args(
+                "hard.backend_missing",
+                &[("scheme", address.scheme.clone())],
+            ),
         );
         return;
     }
@@ -514,11 +519,7 @@ pub fn connect_uri(s: &mut AppState, uri: &str) {
     let uri = address.uri.clone();
     spawn_job(s, move || {
         let result = hard::mount_remote(&root, &address);
-        JobDone::Mounted {
-            label,
-            uri,
-            result,
-        }
+        JobDone::Mounted { label, uri, result }
     });
 }
 
@@ -582,10 +583,12 @@ fn open_online_accounts(s: &mut AppState) {
 /// the user types it there (it goes to GVfs/Keyring, never to Dalil).
 fn mount_in_terminal(s: &mut AppState, uri: &str) {
     let dir = current_dir(s);
-    let configured = s
-        .config
-        .as_ref()
-        .and_then(|file| file.config().navigation.terminal_command().map(str::to_owned));
+    let configured = s.config.as_ref().and_then(|file| {
+        file.config()
+            .navigation
+            .terminal_command()
+            .map(str::to_owned)
+    });
     let terminal_env = std::env::var("TERMINAL").ok();
     let path_env = std::env::var("PATH").unwrap_or_default();
     let uri = uri.to_owned();
@@ -887,7 +890,9 @@ fn show_folders(s: &mut AppState, paths: &[PathBuf]) {
         let dir = if path.is_dir() {
             path.clone()
         } else {
-            path.parent().map(Path::to_path_buf).unwrap_or_else(|| home(s))
+            path.parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| home(s))
         };
         if index == 0 {
             s.navigate(dir.display().to_string());
@@ -1159,13 +1164,11 @@ fn action_button(
 }
 
 fn panel(p: &theme::Palette, width: f32, content: El) -> El {
-    el()
-        .key("hard/overlay")
+    el().key("hard/overlay")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .center()
         .child(
-            el()
-                .key("hard/scrim")
+            el().key("hard/scrim")
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .fill(p.scrim.ink())
                 .on_press(|s: &mut AppState, tx: &mut Tx| {
@@ -1269,7 +1272,11 @@ fn connect_overlay(
         .pb(18.0)
         .gap(10.0)
         .child(overlay_header(t("hard.connect_title"), p))
-        .child(txt(t("hard.connect_hint"), TYPE_SMALL, p.text_secondary.ink()))
+        .child(txt(
+            t("hard.connect_hint"),
+            TYPE_SMALL,
+            p.text_secondary.ink(),
+        ))
         .child(text_field(
             "hard/connect-address",
             t("hard.connect_address"),
@@ -1317,10 +1324,14 @@ fn connect_overlay(
     // Google Drive: the user's own GOA accounts.
     body = body.child(section_label(t("hard.google_drive"), p));
     body = body.child(
-        txt(t("hard.google_drive_hint"), TYPE_CAPTION, p.text_muted.ink())
-            .wrap()
-            .min_w(0.0)
-            .grow(1.0),
+        txt(
+            t("hard.google_drive_hint"),
+            TYPE_CAPTION,
+            p.text_muted.ink(),
+        )
+        .wrap()
+        .min_w(0.0)
+        .grow(1.0),
     );
     let accounts = hard::google_drive_accounts(&config_home(s));
     if accounts.is_empty() {
@@ -1330,10 +1341,14 @@ fn connect_overlay(
                 .gap(8.0)
                 .center_y()
                 .child(
-                    txt(t("hard.google_no_account"), TYPE_SMALL, p.text_secondary.ink())
-                        .wrap()
-                        .min_w(0.0)
-                        .grow(1.0),
+                    txt(
+                        t("hard.google_no_account"),
+                        TYPE_SMALL,
+                        p.text_secondary.ink(),
+                    )
+                    .wrap()
+                    .min_w(0.0)
+                    .grow(1.0),
                 )
                 .child(action_button(
                     "hard/google-settings",
@@ -1450,8 +1465,14 @@ fn connect_overlay(
                         col()
                             .grow(1.0)
                             .min_w(0.0)
-                            .child(txt(server.name.clone(), TYPE_BODY, p.text_primary.ink()).truncate())
-                            .child(txt(server.uri.clone(), TYPE_CAPTION, p.text_muted.ink()).truncate()),
+                            .child(
+                                txt(server.name.clone(), TYPE_BODY, p.text_primary.ink())
+                                    .truncate(),
+                            )
+                            .child(
+                                txt(server.uri.clone(), TYPE_CAPTION, p.text_muted.ink())
+                                    .truncate(),
+                            ),
                     )
                     .child(action_button(
                         &format!("hard/server-connect/{}", server.uri),
@@ -1493,7 +1514,11 @@ fn console_overlay(s: &AppState, p: &theme::Palette) -> El {
     for line in s.hard.console.lines.iter().rev().take(200).rev() {
         lines = lines.child(
             txt(
-                if line.is_empty() { " ".into() } else { line.clone() },
+                if line.is_empty() {
+                    " ".into()
+                } else {
+                    line.clone()
+                },
                 TYPE_MONO,
                 p.text_primary.ink(),
             )
@@ -1507,7 +1532,11 @@ fn console_overlay(s: &AppState, p: &theme::Palette) -> El {
         .pb(18.0)
         .gap(10.0)
         .child(overlay_header(t("hard.terminal_panel"), p))
-        .child(txt(t("hard.terminal_hint"), TYPE_CAPTION, p.text_muted.ink()))
+        .child(txt(
+            t("hard.terminal_hint"),
+            TYPE_CAPTION,
+            p.text_muted.ink(),
+        ))
         .child(
             col()
                 .w_full()
@@ -1588,9 +1617,13 @@ fn picker_overlay(s: &AppState, p: &theme::Palette) -> El {
                 .w_full()
                 .gap(8.0)
                 .center_y()
-                .child(action_button("hard/picker-up", "↑".into(), p, false, |s, _| {
-                    picker_up(s)
-                }))
+                .child(action_button(
+                    "hard/picker-up",
+                    "↑".into(),
+                    p,
+                    false,
+                    |s, _| picker_up(s),
+                ))
                 .child(
                     txt(
                         picker.cwd.display().to_string(),
@@ -1628,7 +1661,11 @@ fn picker_overlay(s: &AppState, p: &theme::Palette) -> El {
             .collect::<Vec<_>>()
             .join(", ");
         body = body
-            .child(txt(t("hard.picker_replace"), TYPE_BODY_MEDIUM, p.warning.ink()))
+            .child(txt(
+                t("hard.picker_replace"),
+                TYPE_BODY_MEDIUM,
+                p.warning.ink(),
+            ))
             .child(txt(
                 t_args("hard.picker_replace_detail", &[("names", names)]),
                 TYPE_SMALL,
@@ -1673,13 +1710,25 @@ fn picker_overlay(s: &AppState, p: &theme::Palette) -> El {
                     picker_click(s, click_path.clone(), is_dir)
                 })
                 .child(glyph(
-                    if is_dir { &icons::FOLDER } else { &icons::DOCUMENT },
+                    if is_dir {
+                        &icons::FOLDER
+                    } else {
+                        &icons::DOCUMENT
+                    },
                     15.0,
                     p.text_secondary.ink(),
                 ))
-                .child(txt(name, TYPE_BODY, p.text_primary.ink()).truncate().grow(1.0))
+                .child(
+                    txt(name, TYPE_BODY, p.text_primary.ink())
+                        .truncate()
+                        .grow(1.0),
+                )
                 .child(txt(
-                    if selected { "✓".into() } else { String::new() },
+                    if selected {
+                        "✓".into()
+                    } else {
+                        String::new()
+                    },
                     TYPE_SMALL,
                     p.accent.ink(),
                 )),
@@ -1785,11 +1834,7 @@ pub fn scene_picker(s: &mut AppState, cwd: PathBuf) {
 /// Settings → General: default file manager with two-step confirmation
 /// and restore of the remembered previous manager.
 pub fn default_manager_settings(s: &AppState, look: rune_settings::Look) -> El {
-    let current = s
-        .hard
-        .current_default
-        .clone()
-        .unwrap_or_else(|| "…".into());
+    let current = s.hard.current_default.clone().unwrap_or_else(|| "…".into());
     let is_dalil = current == hard::DALIL_DESKTOP_ID;
     let mut group = col()
         .key("hard/default-manager")

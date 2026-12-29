@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use dalil_core::config::sidebar::SidebarDensity;
+use dalil_core::config::sidebar::{SidebarDensity, SidebarIconStyle};
 
 use super::{Ink, icons, metrics, txt};
 use crate::i18n::{self, t};
@@ -63,6 +63,83 @@ pub struct RowIcon(pub rune::Pixels);
 impl std::fmt::Debug for RowIcon {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_tuple("RowIcon").finish_non_exhaustive()
+    }
+}
+
+impl SidebarGlyph {
+    /// The plain unicode symbol for the Symbols icon style.
+    pub const fn symbol(self) -> &'static str {
+        match self {
+            Self::Folder => "\u{25a3}",
+            Self::Drive => "\u{25a6}",
+            Self::Clean => "\u{2726}",
+            Self::Trash => "\u{2715}",
+            Self::Bookmark | Self::BookmarkCollection => "\u{2665}",
+            Self::Star => "\u{2605}",
+            Self::Search => "\u{25ce}",
+            Self::Tag => "\u{25c6}",
+            Self::Cloud => "\u{2601}",
+            Self::Globe => "\u{25cd}",
+        }
+    }
+}
+
+/// One sidebar row icon in the chosen style. Classic is the original look;
+/// every other style restyles the same embedded glyphs.
+fn styled_row_icon(
+    glyph: SidebarGlyph,
+    active: bool,
+    style: SidebarIconStyle,
+    icon_fg: theme::Color,
+    p: &theme::Palette,
+) -> El {
+    let solid = match glyph {
+        SidebarGlyph::Folder => Some(&icons::FOLDER_SOLID),
+        SidebarGlyph::Bookmark | SidebarGlyph::BookmarkCollection => Some(&icons::BOOKMARK_SOLID),
+        _ => None,
+    };
+    match style {
+        SidebarIconStyle::Classic => {
+            let icon = if active {
+                solid.unwrap_or_else(|| glyph.icon())
+            } else {
+                glyph.icon()
+            };
+            super::glyph(icon, 16.0, icon_fg.ink())
+        }
+        SidebarIconStyle::Symbols => {
+            row()
+                .size(16.0, 16.0)
+                .center()
+                .child(txt(glyph.symbol(), TYPE_BODY, icon_fg.ink()))
+        }
+        SidebarIconStyle::Outline => super::glyph(glyph.icon(), 16.0, icon_fg.ink()),
+        SidebarIconStyle::Filled => row()
+            .size(20.0, 20.0)
+            .center()
+            .radius(6.0)
+            .fill(p.accent_muted.ink())
+            .child(super::glyph(
+                solid.unwrap_or_else(|| glyph.icon()),
+                14.0,
+                p.accent.ink(),
+            )),
+        SidebarIconStyle::Rounded => row()
+            .size(20.0, 20.0)
+            .center()
+            .radius(10.0)
+            .border(1.0, p.border.ink())
+            .child(super::glyph(glyph.icon(), 13.0, icon_fg.ink())),
+        SidebarIconStyle::Minimal => super::glyph(glyph.icon(), 13.0, p.text_muted.ink()),
+        SidebarIconStyle::Crescent => {
+            if glyph == SidebarGlyph::Folder {
+                super::glyph(&icons::FOLDER_CRESCENT_STYLE, 16.0, icon_fg.ink())
+            } else if active {
+                super::glyph(solid.unwrap_or_else(|| glyph.icon()), 16.0, icon_fg.ink())
+            } else {
+                super::glyph(glyph.icon(), 16.0, icon_fg.ink())
+            }
+        }
     }
 }
 
@@ -179,6 +256,8 @@ pub struct SidebarView {
     pub show_device_bars: bool,
     /// Sidebar density / display mode.
     pub density: SidebarDensity,
+    /// Icon style for sidebar rows.
+    pub icon_style: SidebarIconStyle,
     /// Whether hairline dividers are rendered between visible sections.
     pub show_dividers: bool,
     /// Ordered view ids shown in the top scrollable area.
@@ -206,6 +285,7 @@ impl Default for SidebarView {
             show_capacity: true,
             show_device_bars: true,
             density: SidebarDensity::Normal,
+            icon_style: SidebarIconStyle::Classic,
             show_dividers: false,
             top_order: Vec::new(),
             bottom_order: vec!["clean".into(), "trash".into()],
@@ -1295,12 +1375,14 @@ fn row_view(
                 .center()
                 .child(el().size(8.0, 8.0).radius(4.0).fill(dot_color.ink())),
         )
-    } else if active && r.glyph == SidebarGlyph::Folder {
-        line.child(super::glyph(&icons::FOLDER_SOLID, 16.0, icon_fg.ink()))
-    } else if active && r.glyph == SidebarGlyph::Bookmark {
-        line.child(super::glyph(&icons::BOOKMARK_SOLID, 16.0, icon_fg.ink()))
     } else {
-        line.child(super::glyph(r.glyph.icon(), 16.0, icon_fg.ink()))
+        line.child(styled_row_icon(
+            r.glyph,
+            active,
+            s.shell.sidebar.icon_style,
+            icon_fg,
+            &p,
+        ))
     };
 
     if icons_only {

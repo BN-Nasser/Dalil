@@ -34,9 +34,7 @@ use serde::{Deserialize, Serialize};
 // ---------------------------------------------------------------------------
 
 /// Schemes Dalil can mount through GVfs.
-pub const REMOTE_SCHEMES: &[&str] = &[
-    "smb", "sftp", "ftp", "ftps", "dav", "davs", "google-drive",
-];
+pub const REMOTE_SCHEMES: &[&str] = &["smb", "sftp", "ftp", "ftps", "dav", "davs", "google-drive"];
 
 /// A parsed, normalized remote address. Passwords are never kept: GVfs asks
 /// for credentials itself (and GNOME Keyring remembers them), so a password
@@ -187,9 +185,7 @@ fn parse_host_port(authority: &str) -> Result<(String, Option<u16>), &'static st
         Some((host, port)) if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => {
             Ok((host.to_owned(), Some(port.parse().map_err(|_| "port")?)))
         }
-        Some((_, port)) if !port.is_empty() && authority.matches(':').count() == 1 => {
-            Err("port")
-        }
+        Some((_, port)) if !port.is_empty() && authority.matches(':').count() == 1 => Err("port"),
         _ => Ok((authority.to_owned(), None)),
     }
 }
@@ -763,7 +759,13 @@ impl PickFilter {
     }
 
     /// Whether a listing entry is shown under this filter in `mode`.
-    pub fn shows(&self, mode: &PickMode, name: &str, is_dir: bool, mime: impl FnOnce() -> String) -> bool {
+    pub fn shows(
+        &self,
+        mode: &PickMode,
+        name: &str,
+        is_dir: bool,
+        mime: impl FnOnce() -> String,
+    ) -> bool {
         is_dir || (mode.shows_files() && self.matches(name, mime))
     }
 }
@@ -910,9 +912,9 @@ pub fn pick_choose(
         }
     };
     match mode {
-        PickMode::Folder => folder(&dirs, &files).map_or_else(PickChoice::Problem, |f| {
-            PickChoice::Done(vec![f])
-        }),
+        PickMode::Folder => {
+            folder(&dirs, &files).map_or_else(PickChoice::Problem, |f| PickChoice::Done(vec![f]))
+        }
         PickMode::Open { multiple } => {
             if files.is_empty() {
                 return match dirs.as_slice() {
@@ -1054,7 +1056,10 @@ where
     S: AsRef<str>,
 {
     let mut cli = Cli::default();
-    let args: Vec<String> = args.into_iter().map(|arg| arg.as_ref().to_owned()).collect();
+    let args: Vec<String> = args
+        .into_iter()
+        .map(|arg| arg.as_ref().to_owned())
+        .collect();
     let mut iter = args.into_iter().peekable();
     let _ = iter.next(); // program name
     while let Some(arg) = iter.next() {
@@ -1402,9 +1407,7 @@ pub fn parse_cloud_desktop(id: &str, text: &str) -> Option<CloudApp> {
                 "Name" if name.is_empty() => name = value.trim().to_owned(),
                 "Exec" => exec = value.trim().to_owned(),
                 "StartupWMClass" => wm_class = Some(value.trim().to_owned()),
-                "Hidden" | "NoDisplay" => {
-                    hidden = value.trim().eq_ignore_ascii_case("true")
-                }
+                "Hidden" | "NoDisplay" => hidden = value.trim().eq_ignore_ascii_case("true"),
                 _ => {}
             }
         }
@@ -1431,9 +1434,18 @@ pub fn parse_cloud_desktop(id: &str, text: &str) -> Option<CloudApp> {
         .map(|n| n.to_string_lossy().to_lowercase())
         .unwrap_or_default();
     const BROWSERS: &[&str] = &[
-        "opera-gx", "opera", "brave", "brave-browser", "google-chrome-stable",
-        "google-chrome", "chromium", "microsoft-edge-stable", "vivaldi", "firefox",
-        "zen", "zen-browser",
+        "opera-gx",
+        "opera",
+        "brave",
+        "brave-browser",
+        "google-chrome-stable",
+        "google-chrome",
+        "chromium",
+        "microsoft-edge-stable",
+        "vivaldi",
+        "firefox",
+        "zen",
+        "zen-browser",
     ];
     if BROWSERS.contains(&exe.as_str())
         && !argv
@@ -1480,8 +1492,8 @@ pub fn discover_cloud_apps(app_dirs: &[PathBuf]) -> Vec<CloudApp> {
 
 pub fn xdg_app_dirs(home: &Path) -> Vec<PathBuf> {
     let mut dirs = vec![home.join(".local/share/applications")];
-    let data_dirs = std::env::var("XDG_DATA_DIRS")
-        .unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
+    let data_dirs =
+        std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
     for dir in data_dirs.split(':').filter(|dir| !dir.is_empty()) {
         dirs.push(Path::new(dir).join("applications"));
     }
@@ -1524,8 +1536,14 @@ impl ConsoleSession {
         let stdin = child.stdin.take().ok_or("no stdin")?;
         let (tx, output) = channel::<String>();
         for stream in [
-            child.stdout.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
-            child.stderr.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
+            child
+                .stdout
+                .take()
+                .map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
+            child
+                .stderr
+                .take()
+                .map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
         ]
         .into_iter()
         .flatten()
@@ -1636,7 +1654,9 @@ mod tests {
         assert_eq!(smb.label(), "smb://nas/Media");
 
         assert_eq!(
-            parse_remote_address("ssh://mo@host:2222/home/mo").unwrap().uri,
+            parse_remote_address("ssh://mo@host:2222/home/mo")
+                .unwrap()
+                .uri,
             "sftp://mo@host:2222/home/mo"
         );
         assert_eq!(
@@ -1646,7 +1666,9 @@ mod tests {
             "davs"
         );
         assert_eq!(
-            parse_remote_address("ftp://ftp.example.com/pub").unwrap().host,
+            parse_remote_address("ftp://ftp.example.com/pub")
+                .unwrap()
+                .host,
             "ftp.example.com"
         );
         // Bare host/share is SMB, like Nautilus.
@@ -1802,7 +1824,9 @@ Identity=mo@cloud.example.com
         std::fs::write(dir.path().join("taken.txt"), b"x").unwrap();
         assert!(matches!(
             pick_choose(
-                &PickMode::Save { name: "taken.txt".into() },
+                &PickMode::Save {
+                    name: "taken.txt".into()
+                },
                 Some(dir.path()),
                 &[],
                 "taken.txt",
@@ -1812,7 +1836,9 @@ Identity=mo@cloud.example.com
         ));
         assert_eq!(
             pick_choose(
-                &PickMode::Save { name: String::new() },
+                &PickMode::Save {
+                    name: String::new()
+                },
                 Some(cwd),
                 &[],
                 "~/new.txt",
@@ -1906,7 +1932,12 @@ Identity=mo@cloud.example.com
         assert_eq!(window.address, "0x2");
         assert_eq!(
             hypr_bring_argv("0x2", 3)[0],
-            vec!["hyprctl", "dispatch", "movetoworkspacesilent", "3,address:0x2"]
+            vec![
+                "hyprctl",
+                "dispatch",
+                "movetoworkspacesilent",
+                "3,address:0x2"
+            ]
         );
         assert!(parse_hypr_clients("nope").is_empty());
     }
@@ -1924,11 +1955,13 @@ StartupWMClass=brave-web.whatsapp.com
         assert_eq!(app.name, "WhatsApp");
         assert_eq!(app.wm_class.as_deref(), Some("brave-web.whatsapp.com"));
         assert!(!app.exec.iter().any(|arg| arg == "%U"));
-        assert!(parse_cloud_desktop(
-            "x.desktop",
-            "[Desktop Entry]\nName=Text Editor\nExec=gedit\n"
-        )
-        .is_none());
+        assert!(
+            parse_cloud_desktop(
+                "x.desktop",
+                "[Desktop Entry]\nName=Text Editor\nExec=gedit\n"
+            )
+            .is_none()
+        );
         assert!(is_cloud_app_name("MEGA Sync"));
         assert!(!is_cloud_app_name("Megaphone"));
     }
@@ -1955,8 +1988,7 @@ StartupWMClass=brave-web.whatsapp.com
         console.run("cd sub && pwd").unwrap();
         let mut lines = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline
-            && !lines.iter().any(|line: &String| line.ends_with("/sub"))
+        while Instant::now() < deadline && !lines.iter().any(|line: &String| line.ends_with("/sub"))
         {
             if let Ok(line) = console.output.recv_timeout(Duration::from_millis(200)) {
                 lines.push(line);

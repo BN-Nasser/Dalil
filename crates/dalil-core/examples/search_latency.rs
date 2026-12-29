@@ -1,7 +1,5 @@
 //! Release benchmark from Command::Search to UiEvent (no window).
-use dalil_core::{
-    Command, Config, CoreHandle, Generation, SearchId, SearchQuery, UiEvent, Wake,
-};
+use dalil_core::{Command, Config, CoreHandle, Generation, SearchId, SearchQuery, UiEvent, Wake};
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
     path::PathBuf,

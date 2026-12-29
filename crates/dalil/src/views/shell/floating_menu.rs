@@ -136,13 +136,40 @@ fn popup_tree(
     appearance: theme::Appearance,
     sender: Option<&PopupActionSender>,
 ) -> El {
-    let first = menu.items.iter().position(selectable);
+    let displayed = menu.displayed_items();
+    let first = displayed.iter().position(selectable);
     // The surface already has the menu's size, or less when the monitor is short:
     // fill it and let the items scroll.
     menu_surface(menu, appearance, None, |index, item| {
         let row = menu_item(item, appearance, index, menu.has_checks());
         if !selectable(item) {
             return row;
+        }
+        if !item.children.is_empty() || item.key == "__submenu-back" {
+            // Submenu navigation stays inside the popup: hover or press
+            // swaps the list, nothing is emitted or dismissed.
+            let key = if item.children.is_empty() {
+                None
+            } else {
+                Some(item.key.clone())
+            };
+            let hover_key = key.clone();
+            let row = row
+                .on_hover_change(move |s: &mut MenuPopup, inside: bool, _: &mut Tx| {
+                    if inside && let PopupKind::Context(menu) = &mut s.kind {
+                        menu.open_submenu = hover_key.clone();
+                    }
+                })
+                .on_press(move |s: &mut MenuPopup, _: &mut Tx| {
+                    if let PopupKind::Context(menu) = &mut s.kind {
+                        menu.open_submenu = key.clone();
+                    }
+                });
+            return if first == Some(index) {
+                row.autofocus()
+            } else {
+                row
+            };
         }
         let row = match sender {
             Some(sender) => row.on_press(sender.on_press_with_dismiss(PICK, index.to_string())),
@@ -312,7 +339,7 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                         let menu = state.shell.overlays.menu.take();
                         changed = true;
                         if let Some(item) =
-                            picked.and_then(|index| menu?.items.into_iter().nth(index))
+                            picked.and_then(|index| menu?.displayed_items().into_iter().nth(index))
                         {
                             run_menu_cmd_on(
                                 state,
@@ -562,6 +589,7 @@ mod tests {
                 danger: false,
                 separator: false,
                 checked: false,
+                children: Vec::new(),
             }
         }
 
@@ -571,6 +599,7 @@ mod tests {
 
         let menu = MenuView {
             title: None,
+            open_submenu: None,
             items: vec![
                 item("open", "Open", true),
                 item("open-tab", "Open in new tab", true),

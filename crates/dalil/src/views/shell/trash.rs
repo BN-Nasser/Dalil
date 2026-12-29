@@ -139,9 +139,7 @@ fn sort_items(trash: &mut Trash) {
                 .to_string_lossy()
                 .to_lowercase()
                 .cmp(&b.item.name.to_string_lossy().to_lowercase()),
-            dalil_core::SortBy::Size => {
-                a.size_bytes.unwrap_or(0).cmp(&b.size_bytes.unwrap_or(0))
-            }
+            dalil_core::SortBy::Size => a.size_bytes.unwrap_or(0).cmp(&b.size_bytes.unwrap_or(0)),
             dalil_core::SortBy::Modified => a.item.time_deleted.cmp(&b.item.time_deleted),
             dalil_core::SortBy::Type => entry_type_label(a).cmp(&entry_type_label(b)),
         };
@@ -244,9 +242,15 @@ fn open_item_menu(s: &mut AppState, index: usize, point: (f32, f32), trigger: St
         MenuItemView::new("trash-empty", t("trash.empty")).action(MenuCmd::TrashEmpty),
         MenuItemView::new("trash-reload", t("nav.reload")).action(MenuCmd::TrashReload),
     ];
-    s.shell
-        .overlays
-        .open_menu(MenuView { title: None, items }, Some(point), Some(trigger));
+    s.shell.overlays.open_menu(
+        MenuView {
+            title: None,
+            items,
+            open_submenu: None,
+        },
+        Some(point),
+        Some(trigger),
+    );
 }
 
 fn open_background_menu(s: &mut AppState, point: (f32, f32), trigger: String) {
@@ -258,9 +262,15 @@ fn open_background_menu(s: &mut AppState, point: (f32, f32), trigger: String) {
         empty_item,
         MenuItemView::new("trash-reload", t("nav.reload")).action(MenuCmd::TrashReload),
     ];
-    s.shell
-        .overlays
-        .open_menu(MenuView { title: None, items }, Some(point), Some(trigger));
+    s.shell.overlays.open_menu(
+        MenuView {
+            title: None,
+            items,
+            open_submenu: None,
+        },
+        Some(point),
+        Some(trigger),
+    );
 }
 
 fn format_deleted(secs: i64) -> String {

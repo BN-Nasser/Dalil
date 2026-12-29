@@ -251,9 +251,7 @@ fn is_safe_temp(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
         return false;
     };
-    name.starts_with(".dalil-")
-        && !name.starts_with(".dalil-rename-")
-        && name.ends_with(".tmp")
+    name.starts_with(".dalil-") && !name.starts_with(".dalil-rename-") && name.ends_with(".tmp")
 }
 
 /// Append-only JSONL journal for one operation.

@@ -570,7 +570,11 @@ impl Workspace {
         let count = pane_count(&tab.root);
         let fresh: Vec<PaneId> = (0..count).map(|_| self.alloc_pane_id()).collect();
         let mut fresh = fresh.into_iter();
-        reassign(&mut tab.root, &mut || fresh.next().unwrap_or(PaneId(0)), &mut active);
+        reassign(
+            &mut tab.root,
+            &mut || fresh.next().unwrap_or(PaneId(0)),
+            &mut active,
+        );
         tab.active_pane = active;
         tab.id = self.alloc_tab_id();
         let id = tab.id;

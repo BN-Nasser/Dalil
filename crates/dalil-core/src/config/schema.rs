@@ -14,9 +14,19 @@ use super::icon_overrides::IconOverrides;
 use super::issue::Issue;
 use super::layouts::SavedLayout;
 use super::sidebar::{
-    BuiltinSectionConfig, SidebarConfig, SidebarDensity, SidebarSectionConfig, normalize_hex_color,
-    normalize_icon_id,
+    BuiltinSectionConfig, SidebarConfig, SidebarDensity, SidebarIconStyle, SidebarSectionConfig,
+    normalize_hex_color, normalize_icon_id,
 };
+
+/// Default built-in backdrop id (near-black file area).
+pub fn default_backdrop() -> String {
+    "ubuntu-black".to_owned()
+}
+
+/// Default backdrop dimming, in percent.
+pub fn default_backdrop_darkness() -> u8 {
+    45
+}
 
 /// Default `appearance.icon_size` (features §10).
 pub const DEFAULT_ICON_SIZE: u16 = 48;
@@ -42,6 +52,10 @@ const KNOWN_KEYS: &[(&str, &[&str])] = &[
             "accent",
             "background_tint",
             "background_image",
+            "backdrop",
+            "backdrop_darkness",
+            "backdrop_rotate_minutes",
+            "backdrop_folder",
             "opacity",
             "glass",
             "folder_color",
@@ -99,6 +113,7 @@ const KNOWN_KEYS: &[(&str, &[&str])] = &[
             "hidden_devices",
             "show_hidden_devices",
             "density",
+            "icon_style",
             "show_dividers",
         ],
     ),
@@ -168,7 +183,7 @@ macro_rules! setting_enum {
 
 setting_enum! {
     /// UI language (`docs/i18n.md` §2).
-    Language { Ar => "ar", En => "en", Es => "es" } default Ar
+    Language { Ar => "ar", En => "en", Es => "es" } default En
 }
 
 setting_enum! {
@@ -234,6 +249,22 @@ pub struct Appearance {
     /// Optional path to a background image rendered softly behind the window.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background_image: Option<String>,
+    /// Built-in premium dark backdrop for the file area (`ubuntu-black`
+    /// by default; `none` keeps the plain theme background).
+    #[serde(default = "default_backdrop")]
+    pub backdrop: String,
+    /// How much the backdrop is dimmed, in percent (0 = as drawn,
+    /// 100 = pure black). Keeps folders and names fully clear.
+    #[serde(default = "default_backdrop_darkness")]
+    pub backdrop_darkness: u8,
+    /// Auto-rotate the backdrop every N minutes; 0 = fixed backdrop.
+    #[serde(default)]
+    pub backdrop_rotate_minutes: u32,
+    /// Optional user folder of backdrop images (their own pictures, read
+    /// locally, never bundled). When set, rotation cycles these images
+    /// and the current one is kept in `background_image`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backdrop_folder: Option<String>,
     /// Window background opacity in percent ([`OPACITY_MIN`]..=[`OPACITY_MAX`]).
     pub opacity: u8,
     /// Glass translucency of surfaces/menus in percent (0..=100), semantically
@@ -266,6 +297,10 @@ impl Default for Appearance {
             accent: None,
             background_tint: None,
             background_image: None,
+            backdrop: default_backdrop(),
+            backdrop_darkness: default_backdrop_darkness(),
+            backdrop_rotate_minutes: 0,
+            backdrop_folder: None,
             opacity: OPACITY_MAX,
             glass: 100,
             folder_color: None,
@@ -456,8 +491,34 @@ impl Config {
         )
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty());
+        config.appearance.backdrop =
+            take_string(appearance, "backdrop", "appearance.backdrop", &mut issues)
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(default_backdrop);
+        config.appearance.backdrop_darkness = take_percent(
+            appearance,
+            "backdrop_darkness",
+            "appearance.backdrop_darkness",
+            default_backdrop_darkness(),
+            &mut issues,
+        );
+        config.appearance.backdrop_rotate_minutes =
+            match appearance.and_then(|table| table.get("backdrop_rotate_minutes")) {
+                Some(Value::Integer(v)) => (*v).clamp(0, 10080) as u32,
+                _ => 0,
+            };
+        config.appearance.backdrop_folder = take_string(
+            appearance,
+            "backdrop_folder",
+            "appearance.backdrop_folder",
+            &mut issues,
+        )
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
         config.appearance.opacity = take_opacity(appearance, &mut issues);
-        config.appearance.glass = take_percent(appearance, "glass", "appearance.glass", 100, &mut issues);
+        config.appearance.glass =
+            take_percent(appearance, "glass", "appearance.glass", 100, &mut issues);
         config.appearance.folder_color = take_string(
             appearance,
             "folder_color",
@@ -786,7 +847,10 @@ fn take_string_map(
     }
 }
 
-fn take_view_map(section: Option<&Table>, issues: &mut Vec<Issue>) -> BTreeMap<String, DefaultView> {
+fn take_view_map(
+    section: Option<&Table>,
+    issues: &mut Vec<Issue>,
+) -> BTreeMap<String, DefaultView> {
     let mut out = BTreeMap::new();
     if let Some(Value::Table(table)) = section.and_then(|t| t.get("per_folder")) {
         for (path, value) in table {
@@ -804,7 +868,11 @@ fn take_view_map(section: Option<&Table>, issues: &mut Vec<Issue>) -> BTreeMap<S
     out
 }
 
-fn take_smart_list(document: &Table, section_name: &str, key: &str) -> Vec<crate::easy::SmartFolder> {
+fn take_smart_list(
+    document: &Table,
+    section_name: &str,
+    key: &str,
+) -> Vec<crate::easy::SmartFolder> {
     let Some(Value::Table(section)) = document.get(section_name) else {
         return Vec::new();
     };
@@ -1004,7 +1072,7 @@ fn take_builtin_sidebar_section(
         Some(table),
         "collapsed",
         &format!("{prefix}.collapsed"),
-        false,
+        true,
         issues,
     );
     let icon = normalize_icon_id(
@@ -1023,6 +1091,13 @@ fn take_builtin_sidebar_section(
 
 fn take_sidebar(section: Option<&Table>, issues: &mut Vec<Issue>) -> SidebarConfig {
     let initialized = take_bool(section, "initialized", "sidebar.initialized", false, issues);
+    let collapsed_default_applied = take_bool(
+        section,
+        "collapsed_default_applied",
+        "sidebar.collapsed_default_applied",
+        false,
+        issues,
+    );
     let bookmarks = take_builtin_sidebar_section(section, "bookmarks", false, issues);
     let devices = take_builtin_sidebar_section(section, "devices", false, issues);
     let tags = take_builtin_sidebar_section(section, "tags", true, issues);
@@ -1087,6 +1162,21 @@ fn take_sidebar(section: Option<&Table>, issues: &mut Vec<Issue>) -> SidebarConf
                     ),
                 ));
                 SidebarDensity::default()
+            }
+        },
+    };
+    let icon_style = match take_string(section, "icon_style", "sidebar.icon_style", issues) {
+        None => SidebarIconStyle::default(),
+        Some(text) => match SidebarIconStyle::from_name(&text) {
+            Some(style) => style,
+            None => {
+                issues.push(Issue::warning(
+                    "sidebar.icon_style",
+                    format!(
+                        "unknown value `{text}` (expected classic, symbols, outline, filled, rounded, minimal, crescent); using `classic`"
+                    ),
+                ));
+                SidebarIconStyle::default()
             }
         },
     };
@@ -1226,7 +1316,7 @@ fn take_sidebar(section: Option<&Table>, issues: &mut Vec<Issue>) -> SidebarConf
                     Some(table),
                     "collapsed",
                     &format!("{path_prefix}.collapsed"),
-                    false,
+                    true,
                     issues,
                 );
                 let paths = match table.get("paths") {
@@ -1283,6 +1373,7 @@ fn take_sidebar(section: Option<&Table>, issues: &mut Vec<Issue>) -> SidebarConf
 
     let mut cfg = SidebarConfig::from_sections(raw);
     cfg.initialized = initialized;
+    cfg.collapsed_default_applied = collapsed_default_applied;
     cfg.order = order;
     cfg.bottom_order = bottom_order;
     cfg.bookmarks = bookmarks;
@@ -1299,6 +1390,7 @@ fn take_sidebar(section: Option<&Table>, issues: &mut Vec<Issue>) -> SidebarConf
     cfg.hidden_devices = hidden_devices;
     cfg.show_hidden_devices = show_hidden_devices;
     cfg.density = density;
+    cfg.icon_style = icon_style;
     cfg.show_dividers = show_dividers;
     cfg
 }
@@ -1521,8 +1613,7 @@ root = "/home/u"
         // Full TOML round-trip: survives a restart / power-off.
         assert_eq!(parse(&toml::to_string(&config).unwrap()).0, config);
         for theme in Theme::ALL {
-            let (config, issues) =
-                parse(&format!("[appearance]\ntheme = '{}'", theme.name()));
+            let (config, issues) = parse(&format!("[appearance]\ntheme = '{}'", theme.name()));
             assert!(issues.is_empty(), "{}", theme.name());
             assert_eq!(config.appearance.theme, *theme);
         }
@@ -1531,7 +1622,7 @@ root = "/home/u"
     #[test]
     fn defaults_match_the_settings_table() {
         let config = Config::default();
-        assert_eq!(config.general.language, Language::Ar);
+        assert_eq!(config.general.language, Language::En);
         assert_eq!(config.general.session_restore, SessionRestore::Last);
         assert_eq!(config.appearance.theme, Theme::System);
         assert_eq!(config.appearance.icon_size, 48);
@@ -1588,7 +1679,7 @@ root = "/home/u"
         let (config, issues) = parse(
             "[general]\nlanguage = \"fr\"\n[appearance]\ntheme = \"neon\"\n[views]\ndefault_mode = 3\n",
         );
-        assert_eq!(config.general.language, Language::Ar);
+        assert_eq!(config.general.language, Language::En);
         assert_eq!(config.appearance.theme, Theme::System);
         assert_eq!(config.views.default_mode, DefaultView::Details);
         assert_eq!(issues.len(), 3);

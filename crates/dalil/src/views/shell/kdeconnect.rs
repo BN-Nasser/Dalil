@@ -152,7 +152,11 @@ pub(crate) fn open_device_menu(
                 .arg(device_id),
         );
     }
-    let menu = MenuView { title: None, items };
+    let menu = MenuView {
+        title: None,
+        items,
+        open_submenu: None,
+    };
     tx.focus_when_shown("menu/open", true);
     s.shell.overlays.open_menu(menu, Some(point), Some(trigger));
 }
@@ -317,6 +321,7 @@ fn open_device_menu_picker(
     s.shell.overlays.open_menu(
         MenuView {
             title: Some(t("ops.kde_connect_choose")),
+            open_submenu: None,
             items,
         },
         point,

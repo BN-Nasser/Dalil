@@ -110,6 +110,66 @@ impl SidebarDensity {
     }
 }
 
+/// Icon style for sidebar rows. `Classic` is the original Dalil look;
+/// the others restyle the same embedded glyphs, no external icon theme.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SidebarIconStyle {
+    /// The original outline glyphs, solid when the row is active.
+    #[default]
+    Classic,
+    /// Plain unicode symbols instead of drawn icons.
+    Symbols,
+    /// Thin outline glyphs in every state.
+    Outline,
+    /// Solid glyphs on a filled accent chip.
+    Filled,
+    /// Glyphs inside a round outlined chip.
+    Rounded,
+    /// Small muted glyphs, nothing else.
+    Minimal,
+    /// Folder rows carry the Dalil crescent.
+    Crescent,
+}
+
+impl SidebarIconStyle {
+    /// Every style, in picker order.
+    pub const ALL: [Self; 7] = [
+        Self::Classic,
+        Self::Symbols,
+        Self::Outline,
+        Self::Filled,
+        Self::Rounded,
+        Self::Minimal,
+        Self::Crescent,
+    ];
+
+    /// Whether this style is the default (`Classic`).
+    pub fn is_default(&self) -> bool {
+        *self == Self::Classic
+    }
+
+    /// The TOML spelling of this style.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::Symbols => "symbols",
+            Self::Outline => "outline",
+            Self::Filled => "filled",
+            Self::Rounded => "rounded",
+            Self::Minimal => "minimal",
+            Self::Crescent => "crescent",
+        }
+    }
+
+    /// Case-insensitive parse from a TOML string.
+    pub fn from_name(value: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|style| value.trim().eq_ignore_ascii_case(style.name()))
+    }
+}
+
 /// Normalize a hex color string (`#RGB`, `RGB`, `#RRGGBB`, or `RRGGBB`) to `#RRGGBB`.
 pub fn normalize_hex_color(raw: Option<&str>) -> Option<String> {
     let text = raw?.trim().trim_start_matches('#');
@@ -133,14 +193,14 @@ pub fn normalize_hex_color(raw: Option<&str>) -> Option<String> {
 }
 
 /// Configuration overrides for a built-in sidebar section (`bookmarks` or `devices`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BuiltinSectionConfig {
     /// Whether the built-in section is hidden from the sidebar.
     #[serde(default)]
     pub hidden: bool,
     /// Whether the built-in section is collapsed.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub collapsed: bool,
     /// Optional icon override: `None` uses the built-in default, `"none"` hides the icon,
     /// and any other non-empty identifier selects that built-in icon.
@@ -151,12 +211,25 @@ pub struct BuiltinSectionConfig {
     pub color: Option<String>,
 }
 
+impl Default for BuiltinSectionConfig {
+    fn default() -> Self {
+        Self {
+            hidden: false,
+            // Sections start collapsed; the user opens what they want and
+            // that choice is saved (collapsed = false is serialized).
+            collapsed: true,
+            icon: None,
+            color: None,
+        }
+    }
+}
+
 impl BuiltinSectionConfig {
     /// Default configuration for an opt-in built-in section that starts hidden.
     pub fn default_hidden() -> Self {
         Self {
             hidden: true,
-            collapsed: false,
+            collapsed: true,
             icon: None,
             color: None,
         }
@@ -164,12 +237,12 @@ impl BuiltinSectionConfig {
 
     /// Whether all fields hold their defaults (omitted from TOML when true).
     pub fn is_default(&self) -> bool {
-        !self.hidden && !self.collapsed && self.icon.is_none() && self.color.is_none()
+        !self.hidden && self.collapsed && self.icon.is_none() && self.color.is_none()
     }
 
     /// Whether all fields hold the opt-in hidden default (omitted from TOML when true).
     pub fn is_default_hidden(&self) -> bool {
-        self.hidden && !self.collapsed && self.icon.is_none() && self.color.is_none()
+        self.hidden && self.collapsed && self.icon.is_none() && self.color.is_none()
     }
 
     /// Resolve the icon identifier to render, falling back to `default_id`.
@@ -199,7 +272,8 @@ pub struct SidebarSectionConfig {
     /// Whether the section is hidden from the sidebar.
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
-    /// Whether the section's rows are collapsed.
+    /// Whether the section's rows are collapsed (the default).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub collapsed: bool,
     /// Absolute folder paths in display order; duplicates are not stored.
     pub paths: Vec<PathBuf>,
@@ -275,6 +349,11 @@ pub struct SidebarConfig {
     /// Whether the default Favorites section has already been seeded once.
     /// Once `true`, deleting Favorites keeps it deleted across restarts.
     pub initialized: bool,
+    /// One-time migration: every section was collapsed once when the
+    /// collapsed-by-default rule landed; after that the user's own
+    /// open/closed choices are kept as saved.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub collapsed_default_applied: bool,
     /// Custom sections (Favorites lives here too).
     pub sections: Vec<SidebarSectionConfig>,
     /// Unified display order of sidebar section view ids
@@ -332,6 +411,9 @@ pub struct SidebarConfig {
     /// Sidebar density / display mode.
     #[serde(default, skip_serializing_if = "SidebarDensity::is_default")]
     pub density: SidebarDensity,
+    /// Icon style for sidebar rows.
+    #[serde(default, skip_serializing_if = "SidebarIconStyle::is_default")]
+    pub icon_style: SidebarIconStyle,
     /// Whether visual dividers are rendered between sidebar sections.
     #[serde(default, skip_serializing_if = "is_false")]
     pub show_dividers: bool,
@@ -341,6 +423,7 @@ impl Default for SidebarConfig {
     fn default() -> Self {
         Self {
             initialized: false,
+            collapsed_default_applied: false,
             sections: Vec::new(),
             order: Vec::new(),
             bottom_order: None,
@@ -358,6 +441,7 @@ impl Default for SidebarConfig {
             hidden_devices: Vec::new(),
             show_hidden_devices: false,
             density: SidebarDensity::default(),
+            icon_style: SidebarIconStyle::default(),
             show_dividers: false,
         }
     }
@@ -367,8 +451,20 @@ impl SidebarConfig {
     /// Seed the default Favorites section (with the `star` icon) on first launch.
     /// Returns `true` when the config changed and should be saved.
     pub fn ensure_default_sections(&mut self, favorites_name: &str) -> bool {
+        let mut changed = false;
+        if !self.collapsed_default_applied {
+            self.collapsed_default_applied = true;
+            self.bookmarks.collapsed = true;
+            self.devices.collapsed = true;
+            self.tags.collapsed = true;
+            self.recents.collapsed = true;
+            for section in &mut self.sections {
+                section.collapsed = true;
+            }
+            changed = true;
+        }
         if self.initialized {
-            return false;
+            return changed;
         }
         self.initialized = true;
         if !self.sections.iter().any(|s| s.id == FAVORITES_SECTION_ID) {
@@ -382,7 +478,7 @@ impl SidebarConfig {
                     icon: Some("star".to_owned()),
                     color: None,
                     hidden: false,
-                    collapsed: false,
+                    collapsed: true,
                     paths: Vec::new(),
                 },
             );
@@ -452,7 +548,7 @@ impl SidebarConfig {
             icon: normalize_icon_id(icon),
             color: None,
             hidden: false,
-            collapsed: false,
+            collapsed: true,
             paths: Vec::new(),
         });
         if !self.order.is_empty() {
@@ -1200,6 +1296,15 @@ impl SidebarConfig {
         true
     }
 
+    /// Set the sidebar icon style; returns whether it changed.
+    pub fn set_icon_style(&mut self, style: SidebarIconStyle) -> bool {
+        if self.icon_style == style {
+            return false;
+        }
+        self.icon_style = style;
+        true
+    }
+
     /// Toggle visual dividers between sidebar sections; returns whether it changed.
     pub fn set_show_dividers(&mut self, show: bool) -> bool {
         if self.show_dividers == show {
@@ -1248,9 +1353,11 @@ impl SidebarConfig {
         self.hidden_devices.clear();
         self.show_hidden_devices = false;
         self.density = SidebarDensity::Normal;
+        self.icon_style = SidebarIconStyle::Classic;
         self.show_dividers = false;
         for sec in &mut self.sections {
             sec.hidden = false;
+            sec.collapsed = true;
             sec.color = None;
             if sec.id == FAVORITES_SECTION_ID {
                 sec.icon = Some("star".to_owned());
@@ -1300,9 +1407,13 @@ mod tests {
         assert!(!cfg.rename_section(&work, ""));
         assert_eq!(cfg.section(&work).unwrap().name, "Projects");
 
-        assert!(cfg.set_collapsed(&work, true));
-        assert!(!cfg.set_collapsed(&work, true));
-        assert!(cfg.section(&work).unwrap().collapsed);
+        assert!(
+            cfg.section(&work).unwrap().collapsed,
+            "new sections start collapsed"
+        );
+        assert!(cfg.set_collapsed(&work, false));
+        assert!(!cfg.set_collapsed(&work, false));
+        assert!(!cfg.section(&work).unwrap().collapsed);
 
         assert!(cfg.remove_section(&work));
         assert!(!cfg.remove_section(&work));
@@ -1409,6 +1520,37 @@ mod tests {
     }
 
     #[test]
+    fn icon_styles_round_trip_by_name() {
+        for style in SidebarIconStyle::ALL {
+            assert_eq!(SidebarIconStyle::from_name(style.name()), Some(style));
+        }
+        assert_eq!(SidebarIconStyle::default(), SidebarIconStyle::Classic);
+        assert_eq!(SidebarIconStyle::from_name("nope"), None);
+        let mut cfg = SidebarConfig::default();
+        assert!(cfg.set_icon_style(SidebarIconStyle::Symbols));
+        assert!(!cfg.set_icon_style(SidebarIconStyle::Symbols));
+    }
+
+    #[test]
+    fn sections_start_collapsed_and_open_choices_stick() {
+        let mut cfg = SidebarConfig::default();
+        assert!(cfg.bookmarks.collapsed && cfg.devices.collapsed);
+        assert!(cfg.tags.collapsed && cfg.recents.collapsed);
+        assert!(cfg.ensure_default_sections("Favorites"));
+        assert!(cfg.sections()[0].collapsed, "Favorites starts collapsed");
+        // The user opens Bookmarks; the migration must not re-collapse it.
+        assert!(cfg.set_view_collapsed(BOOKMARKS_SECTION_ID, false));
+        assert!(!cfg.ensure_default_sections("Favorites"));
+        assert!(!cfg.is_collapsed(BOOKMARKS_SECTION_ID));
+        // A pre-rule config (open sections, no marker) collapses once.
+        let mut old = SidebarConfig::default();
+        old.initialized = true;
+        old.bookmarks.collapsed = false;
+        assert!(old.ensure_default_sections("Favorites"));
+        assert!(old.bookmarks.collapsed);
+    }
+
+    #[test]
     fn unified_order_visibility_icons_and_colors() {
         let mut cfg = SidebarConfig::default();
         cfg.ensure_default_sections("Favorites");
@@ -1457,8 +1599,9 @@ mod tests {
         assert!(cfg.is_hidden(BOOKMARKS_SECTION_ID));
         assert!(cfg.set_hidden(TAGS_SECTION_ID, false));
         assert!(!cfg.is_hidden(TAGS_SECTION_ID));
-        assert!(cfg.set_view_collapsed(RECENTS_SECTION_ID, true));
         assert!(cfg.is_collapsed(RECENTS_SECTION_ID));
+        assert!(cfg.set_view_collapsed(RECENTS_SECTION_ID, false));
+        assert!(!cfg.is_collapsed(RECENTS_SECTION_ID));
 
         assert!(cfg.set_view_icon(BOOKMARKS_SECTION_ID, None));
         assert_eq!(cfg.resolved_icon(BOOKMARKS_SECTION_ID), None);
@@ -1486,7 +1629,7 @@ mod tests {
         assert!(!cfg.is_hidden(BOOKMARKS_SECTION_ID));
         assert!(cfg.is_hidden(TAGS_SECTION_ID));
         assert!(cfg.is_hidden(RECENTS_SECTION_ID));
-        assert!(!cfg.is_collapsed(RECENTS_SECTION_ID));
+        assert!(cfg.is_collapsed(RECENTS_SECTION_ID));
         assert_eq!(
             cfg.resolved_icon(BOOKMARKS_SECTION_ID).as_deref(),
             Some(DEFAULT_BOOKMARKS_ICON)

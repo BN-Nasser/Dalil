@@ -2226,35 +2226,29 @@ fn listing_icon<S: FilesHost>(s: &S, entry: &FileEntry, size: f32) -> El {
     let icon = icon.key(throw_icon_key(&entry.path));
     let icon = if let Some(letter) = s.git_badge(&entry.path) {
         // Git badge letter, bottom-start corner of the icon.
-        el()
-            .size(size, size)
-            .child(icon)
-            .child(
-                super::txt(
-                    letter.to_string(),
-                    crate::theme::TYPE_MICRO,
-                    s.palette().warning.to_rune(),
-                )
-                .key(format!("git/{}/{}", letter, entry.path.display()))
-                .pin(Some(0.0), Some(size * 0.58), None, None),
+        el().size(size, size).child(icon).child(
+            super::txt(
+                letter.to_string(),
+                crate::theme::TYPE_MICRO,
+                s.palette().warning.to_rune(),
             )
+            .key(format!("git/{}/{}", letter, entry.path.display()))
+            .pin(Some(0.0), Some(size * 0.58), None, None),
+        )
     } else {
         icon
     };
     if s.is_starred(&entry.path) {
         // Star badge on starred items in every view.
-        el()
-            .size(size, size)
-            .child(icon)
-            .child(
-                super::glyph(
-                    &super::icons::STAR,
-                    (size * 0.42).clamp(9.0, 18.0),
-                    s.palette().warning.to_rune(),
-                )
-                .key(format!("star/{}", entry.path.display()))
-                .pin(Some(size * 0.58), Some(0.0), None, None),
+        el().size(size, size).child(icon).child(
+            super::glyph(
+                &super::icons::STAR,
+                (size * 0.42).clamp(9.0, 18.0),
+                s.palette().warning.to_rune(),
             )
+            .key(format!("star/{}", entry.path.display()))
+            .pin(Some(size * 0.58), Some(0.0), None, None),
+        )
     } else {
         icon
     }
@@ -2269,7 +2263,11 @@ pub fn entry_icon<S: FilesHost>(s: &S, entry: &FileEntry, size: f32) -> El {
             && s.folder_color(&entry.path).is_none()
             && let Some(pixels) = s.icon(entry, size)
         {
-            return folder_with_crescent(s, el().size(size, size).pixels_fit(&pixels, SurfaceFit::Fit), size);
+            return folder_with_crescent(
+                s,
+                el().size(size, size).pixels_fit(&pixels, SurfaceFit::Fit),
+                size,
+            );
         }
         let icon = super::glyph(
             folder_style_icon(style),
@@ -2300,9 +2298,7 @@ pub fn entry_icon<S: FilesHost>(s: &S, entry: &FileEntry, size: f32) -> El {
 }
 
 /// Embedded artwork for one folder-icon library style.
-pub fn folder_style_icon(
-    style: dalil_core::config::FolderIconStyle,
-) -> &'static rune::Icon {
+pub fn folder_style_icon(style: dalil_core::config::FolderIconStyle) -> &'static rune::Icon {
     use dalil_core::config::FolderIconStyle as S;
     match style {
         S::Classic => &super::icons::FOLDER_SOLID,
@@ -2327,17 +2323,14 @@ pub fn folder_with_crescent<S: FilesHost>(s: &S, icon: El, size: f32) -> El {
         return icon;
     }
     let badge = (size * 0.34).clamp(10.0, 28.0);
-    el()
-        .size(size, size)
-        .child(icon)
-        .child(
-            super::glyph(
-                &super::icons::CRESCENT_BADGE,
-                badge,
-                crate::theme::Color::from_hex("#F3B953").to_rune(),
-            )
-            .pin(Some(size - badge), Some(size - badge), None, None),
+    el().size(size, size).child(icon).child(
+        super::glyph(
+            &super::icons::CRESCENT_BADGE,
+            badge,
+            crate::theme::Color::from_hex("#F3B953").to_rune(),
         )
+        .pin(Some(size - badge), Some(size - badge), None, None),
+    )
 }
 
 /// Icon size of the Details and List rows.

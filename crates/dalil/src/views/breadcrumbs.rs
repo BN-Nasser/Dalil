@@ -271,6 +271,7 @@ fn segment(s: &Segment, index: usize, active_pane: bool, appearance: theme::Appe
                 use crate::views::shell::{MenuCmd, MenuItemView, MenuView};
                 let menu = MenuView {
                     title: None,
+                    open_submenu: None,
                     items: vec![
                         MenuItemView::new("copy-path", t("dialog.properties.copy_path"))
                             .action(MenuCmd::CopyTargetPath)

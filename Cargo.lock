@@ -444,13 +444,14 @@ dependencies = [
 
 [[package]]
 name = "dalil"
-version = "0.6.5"
+version = "0.6.6"
 dependencies = [
  "dalil-core",
  "dalil-winshare",
  "fastrand",
  "freedesktop-icons",
  "human_bytes",
+ "image",
  "jiff",
  "mime_guess",
  "open",
@@ -468,11 +469,12 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "tracing-subscriber",
+ "ureq",
 ]
 
 [[package]]
 name = "dalil-core"
-version = "0.6.5"
+version = "0.6.6"
 dependencies = [
  "bstr",
  "crossbeam-channel",
@@ -523,7 +525,7 @@ dependencies = [
 
 [[package]]
 name = "dalil-winshare"
-version = "0.6.5"
+version = "0.6.6"
 dependencies = [
  "dunce",
  "windows",

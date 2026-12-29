@@ -9,6 +9,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod backdrops;
 mod columns;
 mod drawer;
 mod files_drag;
@@ -278,10 +279,7 @@ fn run_service() -> i32 {
             }
             ServiceEvent::ShowProperties(paths) => {
                 if let Some(first) = paths.first() {
-                    spawn_gui(&[
-                        "--properties".into(),
-                        first.as_os_str().to_os_string(),
-                    ]);
+                    spawn_gui(&["--properties".into(), first.as_os_str().to_os_string()]);
                 }
             }
             ServiceEvent::Pick { request, reply, .. } => {
@@ -293,11 +291,7 @@ fn run_service() -> i32 {
                 let request_file = dir.join(format!("dalil-pick-{stamp}.json"));
                 let result_file = dir.join(format!("dalil-pick-{stamp}.result.json"));
                 let picked = (|| -> Option<PickedData> {
-                    std::fs::write(
-                        &request_file,
-                        serde_json::to_string(&request).ok()?,
-                    )
-                    .ok()?;
+                    std::fs::write(&request_file, serde_json::to_string(&request).ok()?).ok()?;
                     let status = std::process::Command::new(&exe)
                         .arg("--pick-request")
                         .arg(&request_file)

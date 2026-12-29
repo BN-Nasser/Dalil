@@ -68,8 +68,8 @@ fn frame(
     long_edge: u32,
     _is_cancelled: &dyn Fn() -> bool,
 ) -> Result<DynamicImage, ThumbError> {
-    let (width, height, rgba) = dalil_winshare::shell_thumbnail(source, long_edge)
-        .map_err(|_| ThumbError::Unsupported)?;
+    let (width, height, rgba) =
+        dalil_winshare::shell_thumbnail(source, long_edge).map_err(|_| ThumbError::Unsupported)?;
     image::RgbaImage::from_raw(width, height, rgba)
         .map(DynamicImage::ImageRgba8)
         .ok_or_else(|| ThumbError::Decode("shell thumbnail buffer mismatch".to_owned()))

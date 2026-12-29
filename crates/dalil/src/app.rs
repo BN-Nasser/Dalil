@@ -208,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_wheel_zooms_the_icons_view_only() {
+    fn ctrl_wheel_zooms_in_every_view() {
         use std::path::PathBuf;
 
         use crate::views::files::FilesHost;
@@ -282,7 +282,7 @@ mod tests {
                     .mods(ctrl),
             );
             let _ = rt.frame(1.0 / 60.0);
-            assert_eq!(rt.state.icon_size, 120, "only the Icons view zooms");
+            assert_eq!(rt.state.icon_size, 128, "Ctrl+wheel zooms in List too");
         });
     }
 

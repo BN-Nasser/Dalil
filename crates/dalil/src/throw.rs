@@ -1763,8 +1763,15 @@ mod tests {
         assert!((engine.bin_x - (1.0 - BIN_X)).abs() < f32::EPSILON);
         let mut engine = ThrowEngine::new_rtl(true);
         engine.next_layout();
-        assert!(engine.bin_x < 0.5, "bin stays on the left: {}", engine.bin_x);
-        assert!(engine.start[0] > engine.bin_x, "ball starts right of the bin");
+        assert!(
+            engine.bin_x < 0.5,
+            "bin stays on the left: {}",
+            engine.bin_x
+        );
+        assert!(
+            engine.start[0] > engine.bin_x,
+            "ball starts right of the bin"
+        );
         let engine = ThrowEngine::new_rtl(false);
         assert!((engine.bin_x - BIN_X).abs() < f32::EPSILON);
     }

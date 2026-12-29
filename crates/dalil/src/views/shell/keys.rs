@@ -125,6 +125,7 @@ pub(crate) fn context_menu_model(s: &AppState) -> MenuView {
     if selection == 0 {
         return MenuView {
             title: None,
+            open_submenu: None,
             items: vec![
                 menu_entry(
                     "paste",
@@ -442,27 +443,27 @@ pub(crate) fn context_menu_model(s: &AppState) -> MenuView {
     }
     if cursor_dir {
         if let Some(cursor_path) = cursor.as_deref() {
-            for section in super::sidebar_sections::sections_of(s) {
-                let pinned = super::sidebar_sections::contains_path(s, &section.id, cursor_path);
-                let label = if pinned {
-                    t_args(
-                        "sidebar.remove_from_section",
-                        &[("name", section.name.clone())],
-                    )
-                } else {
-                    t_args("sidebar.add_to_section", &[("name", section.name.clone())])
-                };
-                items.push(
+            let children: Vec<MenuItemView> = super::sidebar_sections::sections_of(s)
+                .into_iter()
+                .map(|section| {
+                    let pinned =
+                        super::sidebar_sections::contains_path(s, &section.id, cursor_path);
                     menu_entry(
                         &format!("section-toggle-{}", section.id),
-                        label,
+                        section.name.clone(),
                         None,
                         true,
                         pinned,
                         false,
                         MenuCmd::ToggleSectionFolder,
                     )
-                    .arg(section.id),
+                    .arg(section.id)
+                })
+                .collect();
+            if !children.is_empty() {
+                items.push(
+                    MenuItemView::new("sidebar-sections", t("sidebar.sections_menu"))
+                        .submenu(children),
                 );
             }
         }
@@ -495,24 +496,29 @@ pub(crate) fn context_menu_model(s: &AppState) -> MenuView {
     if tags_enabled && !s.tags.library.tags().is_empty() {
         let selected_paths = s.selection_in_order();
         items.push(MenuItemView::separator());
-        for tag in s.tags.library.tags() {
-            let all_selected_have_tag = !selected_paths.is_empty()
-                && selected_paths
-                    .iter()
-                    .all(|path| s.tags.library.has_tag(path, &tag.id));
-            items.push(
+        let children: Vec<MenuItemView> = s
+            .tags
+            .library
+            .tags()
+            .iter()
+            .map(|tag| {
+                let all_selected_have_tag = !selected_paths.is_empty()
+                    && selected_paths
+                        .iter()
+                        .all(|path| s.tags.library.has_tag(path, &tag.id));
                 menu_entry(
                     &format!("tag-toggle-{}", tag.id),
-                    t_args("tags.toggle_menu", &[("name", tag.name.clone())]),
+                    tag.name.clone(),
                     None,
                     true,
                     all_selected_have_tag,
                     false,
                     MenuCmd::ToggleTag,
                 )
-                .arg(tag.id.clone()),
-            );
-        }
+                .arg(tag.id.clone())
+            })
+            .collect();
+        items.push(MenuItemView::new("tags", t("tags.menu")).submenu(children));
     }
     items.extend([
         MenuItemView::separator(),
@@ -586,7 +592,11 @@ pub(crate) fn context_menu_model(s: &AppState) -> MenuView {
         items.push(MenuItemView::separator());
         items.push(menu_entry(
             "toggle-star",
-            t(if all_starred { "easy.unstar" } else { "easy.star" }),
+            t(if all_starred {
+                "easy.unstar"
+            } else {
+                "easy.star"
+            }),
             None,
             true,
             all_starred,
@@ -612,38 +622,52 @@ pub(crate) fn context_menu_model(s: &AppState) -> MenuView {
                 false,
                 MenuCmd::DiskAnalyzer,
             ));
-            for (name, hex) in dalil_core::easy::FOLDER_COLOR_PRESETS {
-                items.push(
+            let mut color_children: Vec<MenuItemView> = dalil_core::easy::FOLDER_COLOR_PRESETS
+                .iter()
+                .map(|(name, hex)| {
                     menu_entry(
                         &format!("folder-color-{name}"),
-                        t_args("easy.folder_color_name", &[("name", (*name).to_owned())]),
+                        (*name).to_owned(),
                         None,
                         true,
                         false,
                         false,
                         MenuCmd::FolderColor,
                     )
-                    .arg((*hex).to_owned()),
-                );
-            }
-            for style in dalil_core::config::FolderIconStyle::ALL {
-                items.push(
+                    .arg((*hex).to_owned())
+                })
+                .collect();
+            color_children.push(
+                menu_entry(
+                    "folder-color-clear",
+                    t("easy.folder_color_clear"),
+                    None,
+                    true,
+                    false,
+                    false,
+                    MenuCmd::FolderColor,
+                )
+                .arg(String::new()),
+            );
+            items.push(
+                MenuItemView::new("folder-color", t("easy.folder_color")).submenu(color_children),
+            );
+            let mut icon_children: Vec<MenuItemView> = dalil_core::config::FolderIconStyle::ALL
+                .iter()
+                .map(|style| {
                     menu_entry(
                         &format!("folder-icon-{}", style.name()),
-                        t_args(
-                            "easy.folder_icon_name",
-                            &[("name", t(&format!("settings.folder_icon.{}", style.name())))],
-                        ),
+                        t(&format!("settings.folder_icon.{}", style.name())),
                         None,
                         true,
                         false,
                         false,
                         MenuCmd::FolderIconStyle,
                     )
-                    .arg(style.name().to_owned()),
-                );
-            }
-            items.push(
+                    .arg(style.name().to_owned())
+                })
+                .collect();
+            icon_children.push(
                 menu_entry(
                     "folder-icon-clear",
                     t("easy.folder_icon_clear"),
@@ -656,16 +680,7 @@ pub(crate) fn context_menu_model(s: &AppState) -> MenuView {
                 .arg(String::new()),
             );
             items.push(
-                menu_entry(
-                    "folder-color-clear",
-                    t("easy.folder_color_clear"),
-                    None,
-                    true,
-                    false,
-                    false,
-                    MenuCmd::FolderColor,
-                )
-                .arg(String::new()),
+                MenuItemView::new("folder-icon", t("easy.folder_icon")).submenu(icon_children),
             );
         }
     }
@@ -676,7 +691,11 @@ pub(crate) fn context_menu_model(s: &AppState) -> MenuView {
         cursor_dir,
     ));
     items.extend(super::dalil_hard::context_entries(s, selection as usize));
-    MenuView { title: None, items }
+    MenuView {
+        title: None,
+        items,
+        open_submenu: None,
+    }
 }
 
 /// Strip a Windows verbatim drive prefix (`\\?\C:\...` -> `C:\...`) so Rune's
@@ -1645,11 +1664,9 @@ pub(super) fn open_terminal_at(s: &mut AppState, target: Option<&Path>) {
         } else {
             target_path
         };
-        let Some(terminal) = dalil_core::terminal::detect(
-            configured.as_deref(),
-            terminal_env.as_deref(),
-            &path_env,
-        ) else {
+        let Some(terminal) =
+            dalil_core::terminal::detect(configured.as_deref(), terminal_env.as_deref(), &path_env)
+        else {
             return crate::state::TerminalOutcome::Missing;
         };
         let argv = terminal.argv(&dir);
@@ -2064,6 +2081,13 @@ pub(super) fn shortcut(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool
             true
         }
         Key::Up if mods.alt => {
+            state.up();
+            true
+        }
+        // Backspace goes to the parent folder, like Nautilus (Alt+Left is
+        // history-back). ops_allowed keeps it out of the search/path fields,
+        // rename and other name dialogs, so text editing keeps the key.
+        Key::Backspace if !mods.alt && !mods.ctrl && !mods.cmd && ops_allowed(state, tx) => {
             state.up();
             true
         }

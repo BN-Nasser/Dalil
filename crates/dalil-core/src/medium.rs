@@ -112,9 +112,7 @@ pub fn run_tool(tool: &str, args: &[String], cwd: Option<&Path>) -> Result<Strin
     if let Some(dir) = cwd {
         command.current_dir(dir);
     }
-    let output = command
-        .output()
-        .map_err(|e| format!("{tool}: {e}"))?;
+    let output = command.output().map_err(|e| format!("{tool}: {e}"))?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     } else {
@@ -159,15 +157,62 @@ pub const IMAGE_EXTS: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico", "tiff", "tif", "avif", "heic",
     "heif", "qoi",
 ];
-pub const VIDEO_EXTS: &[&str] = &["mp4", "mkv", "webm", "mov", "avi", "m4v", "ogv", "wmv", "flv"];
+pub const VIDEO_EXTS: &[&str] = &[
+    "mp4", "mkv", "webm", "mov", "avi", "m4v", "ogv", "wmv", "flv",
+];
 pub const AUDIO_EXTS: &[&str] = &["mp3", "flac", "ogg", "opus", "wav", "m4a", "aac", "wma"];
 pub const CODE_EXTS: &[&str] = &[
-    "rs", "py", "js", "ts", "tsx", "jsx", "c", "h", "cpp", "hpp", "cc", "java", "kt", "go", "rb",
-    "php", "sh", "bash", "fish", "zsh", "html", "css", "scss", "json", "toml", "yaml", "yml",
-    "xml", "sql", "lua", "swift", "dart", "vue", "svelte", "ini", "cfg", "conf", "dockerfile",
+    "rs",
+    "py",
+    "js",
+    "ts",
+    "tsx",
+    "jsx",
+    "c",
+    "h",
+    "cpp",
+    "hpp",
+    "cc",
+    "java",
+    "kt",
+    "go",
+    "rb",
+    "php",
+    "sh",
+    "bash",
+    "fish",
+    "zsh",
+    "html",
+    "css",
+    "scss",
+    "json",
+    "toml",
+    "yaml",
+    "yml",
+    "xml",
+    "sql",
+    "lua",
+    "swift",
+    "dart",
+    "vue",
+    "svelte",
+    "ini",
+    "cfg",
+    "conf",
+    "dockerfile",
 ];
 pub const TEXT_EXTS: &[&str] = &[
-    "txt", "log", "csv", "tsv", "rtf", "text", "nfo", "srt", "vtt", "license", "gitignore",
+    "txt",
+    "log",
+    "csv",
+    "tsv",
+    "rtf",
+    "text",
+    "nfo",
+    "srt",
+    "vtt",
+    "license",
+    "gitignore",
     "env",
 ];
 
@@ -247,7 +292,11 @@ pub fn markdown_to_lines(source: &str) -> Vec<String> {
         if let Some(rest) = trimmed.strip_prefix('#') {
             let level = 1 + rest.chars().take_while(|c| *c == '#').count();
             let text = rest.trim_start_matches('#').trim();
-            out.push(format!("{} {}", "▸".repeat(level.min(3)), strip_md_inline(text)));
+            out.push(format!(
+                "{} {}",
+                "▸".repeat(level.min(3)),
+                strip_md_inline(text)
+            ));
             continue;
         }
         if trimmed.chars().all(|c| matches!(c, '-' | '*' | '_' | ' ')) && trimmed.len() >= 3 {
@@ -342,13 +391,18 @@ pub fn preview_content(path: &Path) -> PreviewContent {
         content.meta.push(format!("{} bytes", meta.len()));
     }
     match kind {
-        PreviewKind::Text | PreviewKind::Code => match read_preview_text(path, PREVIEW_TEXT_LIMIT)
-        {
-            Some(text) => {
-                content.lines = text.lines().take(PREVIEW_MAX_LINES).map(str::to_owned).collect()
+        PreviewKind::Text | PreviewKind::Code => {
+            match read_preview_text(path, PREVIEW_TEXT_LIMIT) {
+                Some(text) => {
+                    content.lines = text
+                        .lines()
+                        .take(PREVIEW_MAX_LINES)
+                        .map(str::to_owned)
+                        .collect()
+                }
+                None => content.notice = Some("binary".into()),
             }
-            None => content.notice = Some("binary".into()),
-        },
+        }
         PreviewKind::Markdown => match read_preview_text(path, PREVIEW_TEXT_LIMIT) {
             Some(text) => {
                 content.lines = markdown_to_lines(&text)
@@ -394,10 +448,10 @@ pub fn preview_content(path: &Path) -> PreviewContent {
             }
         }
         PreviewKind::Pdf => {
-            content.meta.push(pdf_page_count(path).map_or_else(
-                || "PDF".to_owned(),
-                |pages| format!("{pages} pages"),
-            ));
+            content.meta.push(
+                pdf_page_count(path)
+                    .map_or_else(|| "PDF".to_owned(), |pages| format!("{pages} pages")),
+            );
         }
         PreviewKind::Video | PreviewKind::Audio => {
             if let Some(info) = media_probe(path) {
@@ -489,11 +543,7 @@ pub fn media_duration_secs(path: &Path) -> Option<f64> {
         "csv=p=0".into(),
         path.display().to_string(),
     ];
-    run_tool("ffprobe", &args, None)
-        .ok()?
-        .trim()
-        .parse()
-        .ok()
+    run_tool("ffprobe", &args, None).ok()?.trim().parse().ok()
 }
 
 // ---------------------------------------------------------------------------
@@ -581,7 +631,10 @@ pub fn list_archive(path: &Path, limit: usize) -> Result<Vec<ArchiveEntry>, Stri
         ArchiveFormat::Rar => list_with_tool("unrar", &["lb"], path, limit),
         _ => {
             // tar.xz / tar.bz2 / tar.zst / single-file gz/xz/bz2 via tar.
-            if matches!(format, ArchiveFormat::Gz | ArchiveFormat::Xz | ArchiveFormat::Bz2) {
+            if matches!(
+                format,
+                ArchiveFormat::Gz | ArchiveFormat::Xz | ArchiveFormat::Bz2
+            ) {
                 let stem = path
                     .file_stem()
                     .map(|s| s.to_string_lossy().into_owned())
@@ -592,11 +645,7 @@ pub fn list_archive(path: &Path, limit: usize) -> Result<Vec<ArchiveEntry>, Stri
                     is_dir: false,
                 }]);
             }
-            let out = run_tool(
-                "tar",
-                &["-tf".into(), path.display().to_string()],
-                None,
-            )?;
+            let out = run_tool("tar", &["-tf".into(), path.display().to_string()], None)?;
             Ok(out
                 .lines()
                 .take(limit)
@@ -985,10 +1034,7 @@ pub fn compress_paths(paths: &[PathBuf], dest: &Path) -> Result<PathBuf, String>
         ArchiveFormat::Rar => return Err("tool-missing:rar".into()),
         _ => {
             // tar family through system tar, paths relative to common parent.
-            let parent = paths[0]
-                .parent()
-                .map(Path::to_path_buf)
-                .unwrap_or_default();
+            let parent = paths[0].parent().map(Path::to_path_buf).unwrap_or_default();
             let mut args = vec![
                 "-caf".to_owned(),
                 dest.display().to_string(),
@@ -1020,10 +1066,7 @@ fn collect_files(paths: &[PathBuf]) -> Vec<(PathBuf, String)> {
             while let Some((dir, rel)) = stack.pop() {
                 if let Ok(read) = std::fs::read_dir(&dir) {
                     for entry in read.flatten() {
-                        let child_rel = format!(
-                            "{rel}/{}",
-                            entry.file_name().to_string_lossy()
-                        );
+                        let child_rel = format!("{rel}/{}", entry.file_name().to_string_lossy());
                         if entry.path().is_dir() {
                             stack.push((entry.path(), child_rel));
                         } else {
@@ -1165,8 +1208,7 @@ fn apply_case(text: &str, case: RenameCase) -> String {
                 let mut chars = word.chars();
                 match chars.next() {
                     Some(first) => {
-                        first.to_uppercase().collect::<String>()
-                            + &chars.as_str().to_lowercase()
+                        first.to_uppercase().collect::<String>() + &chars.as_str().to_lowercase()
                     }
                     None => String::new(),
                 }
@@ -1281,7 +1323,10 @@ pub fn apply_bulk_rename(plan: &[RenamePlanItem]) -> Result<usize, String> {
         .iter()
         .filter(|item| item.changed && item.problem.is_none())
         .collect();
-    if plan.iter().any(|item| item.problem.is_some() && item.changed) {
+    if plan
+        .iter()
+        .any(|item| item.problem.is_some() && item.changed)
+    {
         return Err("plan-has-problems".into());
     }
     let mut staged: Vec<(PathBuf, PathBuf)> = Vec::new(); // (temp, final)
@@ -1379,8 +1424,7 @@ impl CustomActions {
     }
     pub fn remove(&mut self, name: &str) -> bool {
         let before = self.actions.len();
-        self.actions
-            .retain(|a| !a.name.eq_ignore_ascii_case(name));
+        self.actions.retain(|a| !a.name.eq_ignore_ascii_case(name));
         self.actions.len() != before
     }
 }
@@ -1529,10 +1573,15 @@ pub fn send_to_targets(home: &Path) -> Vec<(String, SendToTarget)> {
     let places = xdg_places(home);
     let mut targets = Vec::new();
     for place in &places {
-        if matches!(place.key.as_str(), "desktop" | "downloads" | "documents" | "home")
-            && place.path.is_dir()
+        if matches!(
+            place.key.as_str(),
+            "desktop" | "downloads" | "documents" | "home"
+        ) && place.path.is_dir()
         {
-            targets.push((place.label.clone(), SendToTarget::CopyTo(place.path.clone())));
+            targets.push((
+                place.label.clone(),
+                SendToTarget::CopyTo(place.path.clone()),
+            ));
         }
     }
     targets.push(("Desktop (link)".into(), SendToTarget::DesktopLink));
@@ -1602,7 +1651,10 @@ pub fn send_to(paths: &[PathBuf], target: &SendToTarget, home: &Path) -> Result<
 pub fn copy_recursive(source: &Path, dest: &Path) -> Result<(), String> {
     if source.is_dir() {
         std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
-        for entry in std::fs::read_dir(source).map_err(|e| e.to_string())?.flatten() {
+        for entry in std::fs::read_dir(source)
+            .map_err(|e| e.to_string())?
+            .flatten()
+        {
             copy_recursive(&entry.path(), &dest.join(entry.file_name()))?;
         }
         Ok(())
@@ -1810,7 +1862,11 @@ pub fn convert_tool_for(path: &Path, target_ext: &str) -> &'static str {
         (PreviewKind::Pdf, "png" | "jpg") => "gs",
         (PreviewKind::Pdf, "txt") => "pdftotext",
         (PreviewKind::Markdown, _) => "pandoc",
-        _ if matches!(ext.as_str(), "docx" | "odt" | "rtf" | "doc" | "xlsx" | "ods" | "pptx" | "odp" | "csv") => {
+        _ if matches!(
+            ext.as_str(),
+            "docx" | "odt" | "rtf" | "doc" | "xlsx" | "ods" | "pptx" | "odp" | "csv"
+        ) =>
+        {
             "libreoffice"
         }
         _ if matches!(ext.as_str(), "epub" | "mobi" | "azw3") => "ebook-convert",
@@ -1840,12 +1896,7 @@ pub fn convert_file(path: &Path, target_ext: &str) -> Result<PathBuf, String> {
         "ffmpeg" => {
             run_tool(
                 "ffmpeg",
-                &[
-                    "-y".into(),
-                    "-i".into(),
-                    src,
-                    dst.clone(),
-                ],
+                &["-y".into(), "-i".into(), src, dst.clone()],
                 None,
             )?;
         }
@@ -2008,10 +2059,7 @@ pub fn video_bitrate_for_target(target_bytes: u64, duration_secs: f64) -> u64 {
     }
     // Reserve ~128 kb/s audio + 3% container overhead.
     let total_bps = (target_bytes as f64 * 8.0 / duration_secs) as u64;
-    total_bps
-        .saturating_sub(128_000)
-        .saturating_mul(97)
-        / 100
+    total_bps.saturating_sub(128_000).saturating_mul(97) / 100
 }
 
 /// Compress a video toward a target size with ffmpeg (two-pass when the
@@ -2196,9 +2244,7 @@ impl ShareServer {
                 .map_err(|e| format!("share bind: {e}"))?,
         };
         let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
-        listener
-            .set_nonblocking(true)
-            .map_err(|e| e.to_string())?;
+        listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stop_thread = stop.clone();
         let root_thread = root.clone();
@@ -2227,8 +2273,7 @@ impl ShareServer {
     }
 
     pub fn stop(mut self) {
-        self.stop
-            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
         }
@@ -2237,8 +2282,7 @@ impl ShareServer {
 
 impl Drop for ShareServer {
     fn drop(&mut self) {
-        self.stop
-            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
         }
@@ -2714,11 +2758,7 @@ pub fn scan_media(root: &Path, limit: usize) -> Vec<PathBuf> {
         for entry in read.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                if !entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with('.')
-                {
+                if !entry.file_name().to_string_lossy().starts_with('.') {
                     stack.push(path);
                 }
             } else {
@@ -2787,10 +2827,7 @@ pub fn palette_rank(labels: &[String], query: &str) -> Vec<usize> {
 
 /// Type-ahead: is this key text a filter character (printable, no control)?
 pub fn is_type_ahead_text(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .chars()
-            .all(|c| !c.is_control() && c != ' ')
+    !text.is_empty() && text.chars().all(|c| !c.is_control() && c != ' ')
 }
 
 // ---------------------------------------------------------------------------
@@ -2802,10 +2839,7 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "dalil-medium-{tag}-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("dalil-medium-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -2814,7 +2848,11 @@ mod tests {
     #[test]
     fn preview_classifies_and_reads() {
         let dir = temp_dir("preview");
-        std::fs::write(dir.join("a.md"), "# Title\n\n- **bold** item\n[link](https://x.y)\n").unwrap();
+        std::fs::write(
+            dir.join("a.md"),
+            "# Title\n\n- **bold** item\n[link](https://x.y)\n",
+        )
+        .unwrap();
         std::fs::write(dir.join("b.rs"), "fn main() {}\n").unwrap();
         std::fs::write(dir.join("c.png"), [0x89, b'P', b'N', b'G']).unwrap();
         assert_eq!(preview_kind(&dir.join("a.md")), PreviewKind::Markdown);
@@ -2837,16 +2875,18 @@ mod tests {
         std::fs::write(dir.join("sub/two.txt"), "world!").unwrap();
         for suffix in ["zip", "tar.gz"] {
             let dest = dir.join(format!("bundle.{suffix}"));
-            let made = compress_paths(
-                &[dir.join("one.txt"), dir.join("sub")],
-                &dest,
-            )
-            .unwrap();
+            let made = compress_paths(&[dir.join("one.txt"), dir.join("sub")], &dest).unwrap();
             assert!(made.exists(), "{suffix}");
             let entries = list_archive(&made, 100).unwrap();
             let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
-            assert!(names.iter().any(|n| n.ends_with("one.txt")), "{suffix}: {names:?}");
-            assert!(names.iter().any(|n| n.ends_with("two.txt")), "{suffix}: {names:?}");
+            assert!(
+                names.iter().any(|n| n.ends_with("one.txt")),
+                "{suffix}: {names:?}"
+            );
+            assert!(
+                names.iter().any(|n| n.ends_with("two.txt")),
+                "{suffix}: {names:?}"
+            );
             // Preview lists contents without extracting.
             let preview = preview_content(&made);
             assert_eq!(preview.kind, PreviewKind::Archive);
@@ -2910,12 +2950,14 @@ mod tests {
         };
         let current: Vec<PathBuf> = plan.iter().map(|i| i.to.clone()).collect();
         let plan2 = plan_bulk_rename(&current, &spec);
-        assert!(plan2[0]
-            .to
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .contains("pic-001001"));
+        assert!(
+            plan2[0]
+                .to
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .contains("pic-001001")
+        );
 
         // Collision is flagged, apply refuses.
         let spec = BulkRenameSpec {
@@ -2978,7 +3020,11 @@ mod tests {
         assert_ne!(made, again);
 
         let targets = send_to_targets(&home);
-        assert!(targets.iter().any(|(_, t)| matches!(t, SendToTarget::DesktopLink)));
+        assert!(
+            targets
+                .iter()
+                .any(|(_, t)| matches!(t, SendToTarget::DesktopLink))
+        );
         send_to(&[made.clone()], &SendToTarget::DesktopLink, &home).unwrap();
         assert!(home.join("Desktop/letter.txt").exists());
         send_to(
@@ -3028,7 +3074,11 @@ mod tests {
         // Image convert via ImageMagick when present.
         if tool_available("convert") || tool_available("magick") {
             let png = dir.join("pic.png");
-            let binary = if tool_available("magick") { "magick" } else { "convert" };
+            let binary = if tool_available("magick") {
+                "magick"
+            } else {
+                "convert"
+            };
             run_tool(
                 binary,
                 &[
@@ -3138,8 +3188,7 @@ mod tests {
         let server = ShareServer::start(&dir).unwrap();
         assert!(server.url.starts_with("http://"));
         let request = |path: &str, method: &str| -> String {
-            let mut stream =
-                std::net::TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+            let mut stream = std::net::TcpStream::connect(("127.0.0.1", server.port)).unwrap();
             stream
                 .write_all(format!("{method} {path} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes())
                 .unwrap();
@@ -3163,7 +3212,8 @@ mod tests {
 
     #[test]
     fn tracker_parse_and_fallback() {
-        let out = "Results:\n  file:///home/u/Docs/report%20final.pdf\n  \"file:///home/u/a.txt\"\n";
+        let out =
+            "Results:\n  file:///home/u/Docs/report%20final.pdf\n  \"file:///home/u/a.txt\"\n";
         let paths = parse_tracker_output(out);
         assert_eq!(paths.len(), 2);
         assert_eq!(paths[0], PathBuf::from("/home/u/Docs/report final.pdf"));
@@ -3177,7 +3227,14 @@ mod tests {
     #[test]
     fn places_gtk_bookmarks_recent_media_palette() {
         let home = temp_dir("places");
-        for name in ["Desktop", "Downloads", "Documents", "Music", "Pictures", "Videos"] {
+        for name in [
+            "Desktop",
+            "Downloads",
+            "Documents",
+            "Music",
+            "Pictures",
+            "Videos",
+        ] {
             std::fs::create_dir_all(home.join(name)).unwrap();
         }
         std::fs::create_dir_all(home.join(".config")).unwrap();

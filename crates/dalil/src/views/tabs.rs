@@ -197,6 +197,7 @@ fn open_tab_menu(
     };
     let menu = MenuView {
         title: None,
+        open_submenu: None,
         items: vec![
             item("close", MenuCmd::CloseTab, total > 1),
             item("close-others", MenuCmd::CloseOtherTabs, total > 1),

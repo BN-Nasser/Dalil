@@ -12,7 +12,7 @@ use dalil_core::ToastLevel;
 use dalil_core::config::sidebar::{
     BOOKMARKS_SECTION_ID, CUSTOM_SECTION_PREFIX, DEFAULT_BOOKMARKS_ICON, DEFAULT_DEVICES_ICON,
     DEFAULT_RECENTS_ICON, DEFAULT_TAGS_ICON, DEVICES_SECTION_ID, FAVORITES_SECTION_ID,
-    RECENTS_SECTION_ID, SidebarDensity, SidebarSectionConfig, TAGS_SECTION_ID,
+    RECENTS_SECTION_ID, SidebarDensity, SidebarIconStyle, SidebarSectionConfig, TAGS_SECTION_ID,
 };
 use rune::Tx;
 
@@ -564,6 +564,19 @@ pub(crate) fn set_density(s: &mut AppState, density: SidebarDensity) -> bool {
     save_sidebar_or_rollback(s, previous)
 }
 
+/// Set the sidebar icon style, apply it at once, and save atomically.
+pub(crate) fn set_icon_style(s: &mut AppState, style: SidebarIconStyle) -> bool {
+    s.shell.sidebar.icon_style = style;
+    let Some(file) = s.config.as_mut() else {
+        return false;
+    };
+    let previous = file.config().sidebar.clone();
+    if !file.config_mut().sidebar.set_icon_style(style) {
+        return false;
+    }
+    save_sidebar_or_rollback(s, previous)
+}
+
 /// Toggle hairline dividers between sidebar sections and save atomically.
 pub(crate) fn set_show_dividers(s: &mut AppState, show: bool) -> bool {
     let Some(file) = s.config.as_mut() else {
@@ -906,10 +919,7 @@ pub(crate) fn persist_section_order_preview(s: &mut AppState) {
     save_sidebar_or_rollback(s, previous);
 }
 
-fn save_sidebar_or_rollback(
-    s: &mut AppState,
-    previous: dalil_core::config::SidebarConfig,
-) -> bool {
+fn save_sidebar_or_rollback(s: &mut AppState, previous: dalil_core::config::SidebarConfig) -> bool {
     let Some(file) = s.config.as_mut() else {
         return false;
     };
@@ -1003,6 +1013,7 @@ pub(crate) fn apply_section_order(s: &mut AppState) {
         s.shell.sidebar.show_capacity = c.show_capacity;
         s.shell.sidebar.show_device_bars = c.show_device_bars;
         s.shell.sidebar.density = c.density;
+        s.shell.sidebar.icon_style = c.icon_style;
         s.shell.sidebar.show_dividers = c.show_dividers;
         s.shell.sidebar.top_order = c.effective_top_order();
         s.shell.sidebar.bottom_order = c.effective_bottom_order();
@@ -1308,9 +1319,15 @@ pub(crate) fn open_utility_menu(
     ];
     let first = items[0].key.clone();
     tx.focus_when_shown(format!("menu/{first}"), true);
-    s.shell
-        .overlays
-        .open_menu(MenuView { title: None, items }, Some(point), Some(trigger));
+    s.shell.overlays.open_menu(
+        MenuView {
+            title: None,
+            items,
+            open_submenu: None,
+        },
+        Some(point),
+        Some(trigger),
+    );
 }
 
 /// Context menu for the bottom disk capacity bar.
@@ -1328,9 +1345,15 @@ pub(crate) fn open_capacity_menu(
             .action(MenuCmd::SidebarProperties),
     ];
     tx.focus_when_shown("menu/capacity-hide", true);
-    s.shell
-        .overlays
-        .open_menu(MenuView { title: None, items }, Some(point), Some(trigger));
+    s.shell.overlays.open_menu(
+        MenuView {
+            title: None,
+            items,
+            open_submenu: None,
+        },
+        Some(point),
+        Some(trigger),
+    );
 }
 
 /// Open the confirmation modal before deleting a custom section.
@@ -1357,6 +1380,7 @@ pub(crate) fn open_new_section_menu(
 ) {
     let menu = MenuView {
         title: None,
+        open_submenu: None,
         items: vec![
             MenuItemView::new("new-sidebar-section", t("sidebar.new_section"))
                 .action(MenuCmd::NewSidebarSection),
@@ -1466,7 +1490,11 @@ pub(crate) fn open_section_header_menu(
         items.push(delete);
     }
 
-    let menu = MenuView { title: None, items };
+    let menu = MenuView {
+        title: None,
+        items,
+        open_submenu: None,
+    };
     let _ = tx;
     s.shell.overlays.open_menu(menu, Some(point), Some(trigger));
 }
@@ -1520,7 +1548,11 @@ pub(crate) fn open_section_row_menu(
             .action(MenuCmd::Properties)
             .target(path),
     ]);
-    let menu = MenuView { title: None, items };
+    let menu = MenuView {
+        title: None,
+        items,
+        open_submenu: None,
+    };
     tx.focus_when_shown("menu/open", true);
     s.shell.overlays.open_menu(menu, Some(point), Some(trigger));
 }
@@ -1746,6 +1778,10 @@ mod tests {
         add_folders(&mut s, FAVORITES_SECTION_ID, std::slice::from_ref(&dir));
         let work = create_section(&mut s, "Work").unwrap();
         add_folders(&mut s, &work, std::slice::from_ref(&dir));
+        // Sections start collapsed; open both so their rows render.
+        for sec in &mut s.shell.sidebar.sections {
+            sec.collapsed = false;
+        }
 
         let fav_key = format!(
             "sidebar/row/{}/{}",
@@ -1778,6 +1814,10 @@ mod tests {
         let _ = rt.frame(0.0);
         let reloaded = ConfigFile::load(root.join("config.toml"));
         assert!(reloaded.config().sidebar.section(&work).unwrap().collapsed);
+        assert!(
+            rt.find(&custom_key).is_none(),
+            "collapsed section hides rows"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 

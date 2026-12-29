@@ -207,8 +207,7 @@ pub fn thumbnail(
         return Err(ThumbError::Unsupported);
     }
     #[cfg(windows)]
-    if dalil_core::thumb::DocumentKind::of(path) != Some(dalil_core::thumb::DocumentKind::Pdf)
-    {
+    if dalil_core::thumb::DocumentKind::of(path) != Some(dalil_core::thumb::DocumentKind::Pdf) {
         return render_thumbnail(path, class, limits, cancelled);
     }
     // ffmpeg is already its own bounded process, and would not fit in the worker's

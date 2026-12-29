@@ -576,7 +576,12 @@ fn cell_el<S: FilesHost>(
                 .h_full()
                 .child(super::row_handle::<S>(
                     &entry.path,
-                    listing_icon(s, entry, 20.0).a11y_hidden(),
+                    listing_icon(
+                        s,
+                        entry,
+                        (s.files().grid.icon_size.px() * 0.42).clamp(16.0, 28.0),
+                    )
+                    .a11y_hidden(),
                     label,
                 ))
                 .child(el().grow(1.0));

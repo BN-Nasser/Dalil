@@ -192,7 +192,12 @@ impl PhotosState {
             0.0
         };
         let shapes = entries.iter().map(|e| self.aspects.get(&e.path).copied());
-        let wall = Rc::new(Wall::build(shapes, raw_w - rail, col_target, locale.is_rtl()));
+        let wall = Rc::new(Wall::build(
+            shapes,
+            raw_w - rail,
+            col_target,
+            locale.is_rtl(),
+        ));
 
         *self.cache.borrow_mut() = Some(CachedWall {
             version,

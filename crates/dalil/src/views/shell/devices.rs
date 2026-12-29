@@ -105,7 +105,11 @@ pub(crate) fn open_device_menu(
             .action(MenuCmd::VolumeProperties)
             .target(mount),
     );
-    let menu = MenuView { title: None, items };
+    let menu = MenuView {
+        title: None,
+        items,
+        open_submenu: None,
+    };
     tx.focus_when_shown("menu/open", true);
     s.shell.overlays.open_menu(menu, Some(point), Some(trigger));
 }
@@ -228,9 +232,15 @@ pub(crate) fn poll_open_with(s: &mut AppState, tx: &mut Tx) -> bool {
     if let Some(first) = items.first() {
         tx.focus_when_shown(format!("menu/{}", first.key), true);
     }
-    s.shell
-        .overlays
-        .open_menu(MenuView { title: None, items }, point, trigger);
+    s.shell.overlays.open_menu(
+        MenuView {
+            title: None,
+            items,
+            open_submenu: None,
+        },
+        point,
+        trigger,
+    );
     true
 }
 
@@ -239,8 +249,7 @@ pub(crate) fn poll_open_with(s: &mut AppState, tx: &mut Tx) -> bool {
 pub(crate) fn run_ejects(s: &mut AppState, targets: Vec<PathBuf>) {
     start_blocking_job(s, BlockingKind::MountAction, move || {
         for source in &targets {
-            dalil_core::mounts::eject(&source.display().to_string())
-                .map_err(|e| e.to_string())?;
+            dalil_core::mounts::eject(&source.display().to_string()).map_err(|e| e.to_string())?;
         }
         Ok(())
     });
