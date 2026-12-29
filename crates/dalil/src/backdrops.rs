@@ -110,6 +110,102 @@ pub const BACKDROPS: &[Backdrop] = &[
         pattern: Pattern::Dots,
         photo: None,
     },
+    Backdrop {
+        id: "carbon-ash",
+        base: "#0C0C0E",
+        end: "#17171A",
+        glow: "#2E2E33",
+        pattern: Pattern::Diagonal,
+        photo: None,
+    },
+    Backdrop {
+        id: "ink-black",
+        base: "#060608",
+        end: "#101014",
+        glow: "#23232B",
+        pattern: Pattern::Plain,
+        photo: None,
+    },
+    Backdrop {
+        id: "pine-shadow",
+        base: "#06100B",
+        end: "#0E1E14",
+        glow: "#1E4030",
+        pattern: Pattern::Plain,
+        photo: None,
+    },
+    Backdrop {
+        id: "moss-night",
+        base: "#0A0F07",
+        end: "#161F10",
+        glow: "#2E4222",
+        pattern: Pattern::Diagonal,
+        photo: None,
+    },
+    Backdrop {
+        id: "indigo-dusk",
+        base: "#090A18",
+        end: "#141630",
+        glow: "#2C3060",
+        pattern: Pattern::Space,
+        photo: None,
+    },
+    Backdrop {
+        id: "violet-ash",
+        base: "#0E0A14",
+        end: "#1B1426",
+        glow: "#3A2C4E",
+        pattern: Pattern::Dots,
+        photo: None,
+    },
+    Backdrop {
+        id: "wine-shadow",
+        base: "#120709",
+        end: "#221014",
+        glow: "#4A222C",
+        pattern: Pattern::Plain,
+        photo: None,
+    },
+    Backdrop {
+        id: "bronze-shadow",
+        base: "#100C07",
+        end: "#1E1710",
+        glow: "#453322",
+        pattern: Pattern::Diagonal,
+        photo: None,
+    },
+    Backdrop {
+        id: "olive-night",
+        base: "#0D0F06",
+        end: "#1A1D0E",
+        glow: "#3A4022",
+        pattern: Pattern::Plain,
+        photo: None,
+    },
+    Backdrop {
+        id: "steel-night",
+        base: "#0A0E12",
+        end: "#161E26",
+        glow: "#2E4252",
+        pattern: Pattern::Dots,
+        photo: None,
+    },
+    Backdrop {
+        id: "crimson-shadow",
+        base: "#100507",
+        end: "#1E0C10",
+        glow: "#47202A",
+        pattern: Pattern::Space,
+        photo: None,
+    },
+    Backdrop {
+        id: "sand-night",
+        base: "#100E08",
+        end: "#1E1A10",
+        glow: "#45402C",
+        pattern: Pattern::Diagonal,
+        photo: None,
+    },
 ];
 
 /// Look a backdrop up by config id.
@@ -360,7 +456,7 @@ mod tests {
 
     #[test]
     fn library_is_dark_and_complete() {
-        assert_eq!(BACKDROPS.len(), 8);
+        assert_eq!(BACKDROPS.len(), 20);
         assert!(by_id("nasa-cosmic-cliffs").is_none());
         assert!(BACKDROPS.iter().all(|b| b.photo.is_none()));
         assert_eq!(by_id(DEFAULT_BACKDROP).unwrap().id, "ubuntu-black");
