@@ -1845,8 +1845,9 @@ pub(crate) fn row_key(path: &Path) -> Cow<'_, str> {
     }
 }
 
-/// The icon and name of a List or Details row: the part that drags the entry away while
-/// the rest of an unselected row starts a rubber band.
+/// The icon and name of a List or Details row. It carries its own drag
+/// source (its press handler would otherwise swallow the row's drag), and
+/// the rest of the row drags via [`attach_row_drag`].
 pub(crate) fn row_handle<S: FilesHost>(path: &Path, icon: El, label: El) -> El {
     let press_path = path.to_path_buf();
     let open_path = path.to_path_buf();
@@ -1863,62 +1864,20 @@ pub(crate) fn row_handle<S: FilesHost>(path: &Path, icon: El, label: El) -> El {
     attach_drag_source::<S>(handle, path)
 }
 
-/// What a drag from a row outside its [`row_handle`] does: a selected row carries the whole
-/// selection, any other starts a rubber band. `index` and `row_h` place the row in the
-/// listing, and `marquee` picks the view's band.
+/// A drag starting anywhere on a row carries the entry (the whole selection
+/// when the row is selected) to a folder, the sidebar, or another pane —
+/// like every other file manager. The rubber band starts from the listing's
+/// empty space instead. The extra parameters are kept for call-site symmetry
+/// with the band geometry.
 pub(crate) fn attach_row_drag<S: FilesHost>(
     el: El,
     path: &Path,
-    selected: bool,
-    (index, row_h): (usize, f32),
-    marquee: fn(&mut FilesState) -> &mut grid::Marquee,
-    band_active: bool,
+    _selected: bool,
+    _geometry: (usize, f32),
+    _marquee: fn(&mut FilesState) -> &mut grid::Marquee,
+    _band_active: bool,
 ) -> El {
-    // The band selects the row it started on; that row must keep the drag it is in.
-    if selected && !band_active {
-        return attach_drag_source::<S>(el, path);
-    }
-    let top = index as f32 * row_h;
-    // A vertical finger drag still scrolls the listing.
-    el.touch_drag_axis(true)
-        .on_drag(move |s: &mut S, d, _tx| match d.phase {
-            rune::Phase::Down => {
-                let mods = d.press_mods();
-                marquee(s.files_mut()).begin_on_entry(
-                    d.start_x,
-                    top + d.start_y,
-                    mods.ctrl || mods.cmd,
-                );
-            }
-            rune::Phase::Move => {
-                let band = marquee(s.files_mut());
-                band.drag_by(d.dx, d.dy);
-                let (rect, additive) = (band.rect(), band.is_additive());
-                select_row_band(s, rect, additive, row_h);
-            }
-            rune::Phase::Up => {
-                let band = marquee(s.files_mut());
-                let (additive, rect) = (band.is_additive(), band.finish());
-                select_row_band(s, rect, additive, row_h);
-            }
-        })
-}
-
-/// Selects the rows under a band that started on a row.
-fn select_row_band<S: FilesHost>(
-    s: &mut S,
-    rect: Option<grid::MarqueeRect>,
-    additive: bool,
-    row_h: f32,
-) {
-    let Some(mut rect) = rect else { return };
-    // A level drag has no height but still crosses its row.
-    rect.h = rect.h.max(1.0);
-    let paths: Vec<PathBuf> = grid::row_marquee_hits(rect, row_h, s.entries().len())
-        .into_iter()
-        .filter_map(|i| s.entries().get(i).map(|entry| entry.path.clone()))
-        .collect();
-    s.files_mut().selection.set_paths(paths, additive);
+    attach_drag_source::<S>(el, path)
 }
 
 pub(crate) fn drag_preview_pill<S: FilesHost>(s: &S, path: &Path) -> El {

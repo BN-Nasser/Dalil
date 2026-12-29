@@ -1005,11 +1005,15 @@ fn section(
         .animate_layout()
         .frame_motion(rune::tok::motion::REFLOW)
         .child(header);
-    if in_custom && drop_hover && s.shell.sidebar.pinned_drag_preview.is_none() {
+    if (in_custom || sec.id == "bookmarks")
+        && drop_hover
+        && s.shell.sidebar.pinned_drag_preview.is_none()
+    {
         group = group.fill(p.accent_muted.ink());
     }
     if let Some(raw) = custom_raw {
         let drop_raw = raw.clone();
+        let pin_raw = raw.clone();
         let hover_sec_id = sec.id.clone();
         let payload_target_id = sec.id.clone();
         group = group
@@ -1101,6 +1105,21 @@ fn section(
                         tx.animated();
                         return;
                     }
+                    // A folder dragged from the file view pins here directly;
+                    // the preview only positions rows already in a section.
+                    if let Some(drag) = payload.downcast_ref::<crate::files_drag::FileDrag>() {
+                        let folders: Vec<PathBuf> = drag
+                            .sources
+                            .iter()
+                            .filter(|p| dragged_folder(st, p))
+                            .cloned()
+                            .collect();
+                        sidebar_sections::add_folders(st, &pin_raw, &folders);
+                        st.shell.sidebar.pinned_drag_preview = None;
+                        st.shell.sidebar.drop_hover_section = None;
+                        tx.animated();
+                        return;
+                    }
                     // Use the same row midpoint on release as on hover.
                     preview_folder_drop(st, payload, &payload_target_id, point.y, header_h, row_h);
                     if st
@@ -1116,16 +1135,57 @@ fn section(
                 },
             );
     } else {
+        // Dropping a folder on Bookmarks pins it in Favorites, the sidebar's
+        // folder-bookmark section.
+        let is_bookmarks = sec.id == "bookmarks";
         let payload_target_id = sec.id.clone();
+        let hover_sec_id = sec.id.clone();
         group = group
-            .accepts_payload(|_st: &AppState, payload: &rune::DragPayload| {
+            .accepts_drag(move |_: &AppState, paths: &[PathBuf]| {
+                is_bookmarks && paths.iter().any(|path| path.is_dir())
+            })
+            .on_drop_hover(move |st: &mut AppState, over: bool, _tx: &mut Tx| {
+                if over {
+                    st.shell.sidebar.drop_hover_section = Some(hover_sec_id.clone());
+                } else if st.shell.sidebar.drop_hover_section.as_deref()
+                    == Some(hover_sec_id.as_str())
+                {
+                    st.shell.sidebar.drop_hover_section = None;
+                }
+            })
+            .on_drop_files(move |st: &mut AppState, files: &[PathBuf], _tx: &mut Tx| {
+                if is_bookmarks {
+                    sidebar_sections::add_folders(st, "favorites", files);
+                }
+                st.shell.sidebar.drop_hover_section = None;
+            })
+            .accepts_payload(move |st: &AppState, payload: &rune::DragPayload| {
                 payload
                     .downcast_ref::<sidebar_sections::SectionDrag>()
                     .is_some()
+                    || (is_bookmarks
+                        && payload
+                            .downcast_ref::<crate::files_drag::FileDrag>()
+                            .is_some_and(|d| d.sources.iter().any(|p| dragged_folder(st, p))))
             })
             .on_payload_hover(
                 move |st: &mut AppState, hover: &rune::PayloadHover, tx: &mut Tx| {
                     if hover.left() {
+                        if st.shell.sidebar.drop_hover_section.as_deref()
+                            == Some(payload_target_id.as_str())
+                        {
+                            st.shell.sidebar.drop_hover_section = None;
+                            tx.animated();
+                        }
+                        return;
+                    }
+                    if is_bookmarks
+                        && hover
+                            .downcast_ref::<crate::files_drag::FileDrag>()
+                            .is_some()
+                    {
+                        st.shell.sidebar.drop_hover_section = Some(payload_target_id.clone());
+                        tx.animated();
                         return;
                     }
                     if let Some(drag) = hover.downcast_ref::<sidebar_sections::SectionDrag>()
@@ -1149,6 +1209,20 @@ fn section(
                         .is_some()
                     {
                         sidebar_sections::persist_section_order_preview(st);
+                        tx.animated();
+                        return;
+                    }
+                    if is_bookmarks
+                        && let Some(drag) = payload.downcast_ref::<crate::files_drag::FileDrag>()
+                    {
+                        let folders: Vec<PathBuf> = drag
+                            .sources
+                            .iter()
+                            .filter(|p| dragged_folder(st, p))
+                            .cloned()
+                            .collect();
+                        sidebar_sections::add_folders(st, "favorites", &folders);
+                        st.shell.sidebar.drop_hover_section = None;
                         tx.animated();
                     }
                 },

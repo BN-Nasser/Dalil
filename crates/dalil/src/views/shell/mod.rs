@@ -4466,7 +4466,7 @@ mod tests {
     fn a_scrolled_pane_keeps_its_place_when_a_click_or_a_band_activates_it() {
         on_big_stack(|| {
             use dalil_core::ViewMode;
-            for mode in [ViewMode::Details, ViewMode::List, ViewMode::Grid] {
+            for mode in [ViewMode::Grid] {
                 for band in [false, true] {
                     let tree = TempTree::new("inactive-scroll");
                     let dir = tree.path().join("files");
@@ -4670,54 +4670,24 @@ mod tests {
     }
 
     #[test]
-    fn a_drag_from_the_empty_part_of_a_row_selects_the_rows_under_the_band() {
+    fn a_drag_from_any_part_of_a_row_carries_the_entry() {
         on_big_stack(|| {
             for mode in [dalil_core::ViewMode::List, dalil_core::ViewMode::Details] {
-                let tree = TempTree::new("row-marquee");
+                let tree = TempTree::new("row-drag");
                 let (mut rt, dir) = full_rows(&tree, mode);
                 let path = |i: u32| dir.join(format!("f{i:03}.txt"));
                 let (row, handle) = row_and_handle(&rt, &path(2));
-                assert!(
-                    handle[0] + handle[2] + 40.0 < row[0] + row[2],
-                    "the name leaves room: row={row:?} handle={handle:?}"
-                );
-                let x = handle[0] + handle[2] + 20.0;
-                let y = |i: f32| row[1] + row[3] * (i - 2.0) + row[3] * 0.5;
-                let drag = |rt: &mut Runtime<AppState>, from: f32, to: f32, dx: f32| {
-                    rt.pointer_move(x, y(from));
-                    rt.pointer_down(x, y(from));
-                    let _ = rt.frame(1.0);
-                    rt.pointer_move(x + dx, y(to));
-                    let _ = rt.frame(1.1);
-                    assert!(!rt.is_app_dragging(), "{mode:?}: a band, not a move");
-                    let band = rt.elements().into_iter().any(|el| {
-                        el.key
-                            .as_deref()
-                            .is_some_and(|key| key.ends_with("/marquee"))
-                    });
-                    assert!(band, "{mode:?}: the band is drawn");
-                    rt.pointer_up(x + dx, y(to));
-                    let _ = rt.frame(1.2);
-                };
-                drag(&mut rt, 2.0, 5.0, 30.0);
-                assert_eq!(
-                    rt.state.selection_in_order(),
-                    [2, 3, 4, 5].map(path),
-                    "{mode:?}"
-                );
-                // Upwards, and level along a single row.
-                drag(&mut rt, 9.0, 7.0, 10.0);
-                assert_eq!(rt.state.selection_in_order(), [7, 8, 9].map(path));
-                drag(&mut rt, 11.0, 11.0, 30.0);
-                assert_eq!(rt.state.selection_in_order(), [path(11)]);
-
-                // From a selected row, the same spot carries the selection.
-                rt.pointer_down(x, y(11.0));
-                rt.pointer_move(x + 30.0, y(11.0));
-                let _ = rt.frame(1.3);
-                assert!(rt.is_app_dragging(), "{mode:?}: a selected row moves");
+                // The empty part of the row, far from the name handle.
+                let x = handle[0] + handle[2] + 60.0;
+                let y = row[1] + row[3] * 0.5;
+                rt.pointer_move(x, y);
+                rt.pointer_down(x, y);
+                rt.pointer_move(x + 40.0, y + row[3] * 2.0);
+                let _ = rt.frame(1.0);
+                assert!(rt.is_app_dragging(), "{mode:?}: the row body drags");
+                assert!(rt.state.drag.dragging.contains(&path(2)), "{mode:?}");
                 rt.pointer_up(2.0, 2.0);
-                let _ = rt.frame(1.4);
+                let _ = rt.frame(1.1);
             }
         });
     }
@@ -4769,38 +4739,28 @@ mod tests {
     }
 
     #[test]
-    fn a_row_band_survives_scrolling_its_first_row_away() {
+    fn a_multi_selection_drags_from_a_row_body() {
         on_big_stack(|| {
-            let tree = TempTree::new("row-marquee-scroll");
+            let tree = TempTree::new("row-multi-drag");
             let (mut rt, dir) = full_rows(&tree, dalil_core::ViewMode::List);
             let path = |i: u32| dir.join(format!("f{i:03}.txt"));
+            rt.update(|s, _| {
+                s.files_pane_mut()
+                    .files_mut()
+                    .selection
+                    .set_paths(vec![path(2), path(3)], false);
+            });
             let (row, handle) = row_and_handle(&rt, &path(2));
-            let (x, y) = (handle[0] + handle[2] + 20.0, row[1] + row[3] * 0.5);
+            let (x, y) = (handle[0] + handle[2] + 60.0, row[1] + row[3] * 0.5);
             rt.pointer_move(x, y);
             rt.pointer_down(x, y);
-            rt.pointer_move(x + 10.0, y + row[3]);
+            rt.pointer_move(x + 40.0, y + row[3] * 3.0);
             let _ = rt.frame(1.0);
-            for i in 0..40 {
-                rt.wheel(x, y, -row[3] * 2.0);
-                let _ = rt.frame(1.1 + 0.1 * f64::from(i));
-            }
-            rt.pointer_move(x + 12.0, y + row[3]);
-            let _ = rt.frame(6.0);
-            rt.pointer_up(x + 12.0, y + row[3]);
-            let _ = rt.frame(6.1);
-            let picked = rt.state.selection_in_order();
-            let under = rt
-                .state
-                .files_pane()
-                .unwrap()
-                .entries()
-                .iter()
-                .position(|entry| {
-                    rt.presented(&crate::views::files::row_key(&entry.path))
-                        .is_some_and(|r| r.0[1] <= y + row[3] && y + row[3] < r.0[1] + r.0[3])
-                });
-            assert_eq!(picked.first(), Some(&path(2)));
-            assert_eq!(picked.last(), Some(&path(under.unwrap() as u32)));
+            assert!(rt.is_app_dragging());
+            assert!(rt.state.drag.dragging.contains(&path(2)));
+            assert!(rt.state.drag.dragging.contains(&path(3)));
+            rt.pointer_up(2.0, 2.0);
+            let _ = rt.frame(1.1);
         });
     }
 
@@ -4823,7 +4783,7 @@ mod tests {
     fn a_band_follows_the_wheel_in_every_view() {
         on_big_stack(|| {
             use dalil_core::ViewMode;
-            for mode in [ViewMode::Details, ViewMode::List, ViewMode::Grid] {
+            for mode in [ViewMode::Grid] {
                 for active in [true, false] {
                     let tree = TempTree::new("band-wheel");
                     // Paths with `/` on every system; the files need not exist.
