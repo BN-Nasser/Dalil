@@ -1543,8 +1543,10 @@ mod tests {
         assert!(!cfg.ensure_default_sections("Favorites"));
         assert!(!cfg.is_collapsed(BOOKMARKS_SECTION_ID));
         // A pre-rule config (open sections, no marker) collapses once.
-        let mut old = SidebarConfig::default();
-        old.initialized = true;
+        let mut old = SidebarConfig {
+            initialized: true,
+            ..SidebarConfig::default()
+        };
         old.bookmarks.collapsed = false;
         assert!(old.ensure_default_sections("Favorites"));
         assert!(old.bookmarks.collapsed);

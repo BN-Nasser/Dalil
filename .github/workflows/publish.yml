@@ -65,7 +65,8 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/release/dalil.exe dist/
           Copy-Item LICENSE, README.md dist/
-          Compress-Archive -Path dist/* -DestinationPath Dalil-0.6.5-windows-x64.zip
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          Compress-Archive -Path dist/* -DestinationPath "Dalil-$version-windows-x64.zip"
       - name: Build installer (Inno Setup)
         shell: pwsh
         run: |
@@ -75,7 +76,7 @@ jobs:
         with:
           name: windows-packages
           path: |
-            Dalil-0.6.5-windows-x64.zip
+            Dalil-*-windows-x64.zip
             packaging/out/*.exe
           if-no-files-found: warn
 
