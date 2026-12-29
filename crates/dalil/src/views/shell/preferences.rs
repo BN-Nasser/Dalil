@@ -1122,9 +1122,7 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                                     .as_deref()
                                     .is_some_and(|v| v.eq_ignore_ascii_case(hex)),
                             };
-                            let fill = hex
-                                .map(theme::Color::from_hex)
-                                .unwrap_or(p.sidebar);
+                            let fill = hex.map(theme::Color::from_hex).unwrap_or(p.sidebar);
                             let picked = hex.map(str::to_owned);
                             swatch_row = swatch_row.child(
                                 el().key(format!(
@@ -1147,14 +1145,16 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                                 .label(name.clone())
                                 .help(name)
                                 .cursor(rune::Cursor::Pointer)
-                                .on_press(move |s: &mut AppState, _: &mut Tx| {
-                                    if let Some(Panel::Settings { config: d, .. }) =
-                                        &mut s.shell.overlays.preferences
-                                    {
-                                        d.appearance.sidebar_color = picked.clone();
-                                    }
-                                    crate::poll::apply_theme(s);
-                                }),
+                                .on_press(
+                                    move |s: &mut AppState, _: &mut Tx| {
+                                        if let Some(Panel::Settings { config: d, .. }) =
+                                            &mut s.shell.overlays.preferences
+                                        {
+                                            d.appearance.sidebar_color = picked.clone();
+                                        }
+                                        crate::poll::apply_theme(s);
+                                    },
+                                ),
                             );
                         }
                         sidebar_swatches = sidebar_swatches.child(swatch_row);

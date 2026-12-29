@@ -1204,7 +1204,9 @@ mod tests {
             file_area: Some(Color::from_hex("#0A0A0A")),
             ..ThemeCustom::default()
         };
-        let dark = Appearance::YaruDark.base_palette().with_custom(custom, true);
+        let dark = Appearance::YaruDark
+            .base_palette()
+            .with_custom(custom, true);
         assert_eq!(dark.sidebar, Color::from_hex("#191919"));
         assert!(dark.sidebar_text.contrast_ratio(dark.sidebar) >= 4.5);
         let light = Appearance::YaruLight
@@ -1227,7 +1229,9 @@ mod tests {
                 ..ThemeCustom::default()
             };
             for is_dark in [true, false] {
-                let p = Appearance::YaruDark.base_palette().with_custom(custom, is_dark);
+                let p = Appearance::YaruDark
+                    .base_palette()
+                    .with_custom(custom, is_dark);
                 assert_eq!(p.sidebar, Color::from_hex(hex));
                 assert!(
                     p.sidebar_text.contrast_ratio(p.sidebar) >= 4.5,
