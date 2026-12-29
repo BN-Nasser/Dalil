@@ -29,7 +29,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libwayland-dev \
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libvulkan-dev libfontconfig1-dev pkg-config dpkg-dev
       - uses: dtolnay/rust-toolchain@stable
       - name: Test
@@ -45,7 +45,7 @@ jobs:
           curl -fsSL -o /tmp/appimagetool \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x /tmp/appimagetool
-          APPIMAGETOOL=/tmp/appimagetool packaging/linux/build-appimage.sh --output "$PWD/dist"
+          APPIMAGE_EXTRACT_AND_RUN=1 APPIMAGETOOL=/tmp/appimagetool packaging/linux/build-appimage.sh --output "$PWD/dist"
           cd dist && sha256sum dalil_* Dalil-* > SHA256SUMS && cat SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
