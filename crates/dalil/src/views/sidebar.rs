@@ -403,12 +403,28 @@ fn ordered_sections(m: &SidebarView) -> Vec<&SidebarSectionView> {
     out
 }
 
+/// Palette with sidebar tokens mapped onto the generic surface/text
+/// tokens every sidebar row already consumes.
+fn sidebar_palette(appearance: theme::Appearance) -> theme::Palette {
+    let palette = appearance.palette();
+    theme::Palette {
+        surface: palette.sidebar,
+        surface_hover: palette.sidebar_hover,
+        surface_active: palette.sidebar_active,
+        text_primary: palette.sidebar_text,
+        text_secondary: palette.sidebar_text.mix(palette.sidebar, 0.22),
+        text_muted: palette.sidebar_muted,
+        text_disabled: palette.sidebar_text.mix(palette.sidebar, 0.48),
+        ..palette
+    }
+}
+
 /// The sidebar column (design §3.2). Hidden when collapsed; the shell decides.
 pub fn sidebar(s: &AppState, m: &SidebarView, appearance: theme::Appearance) -> El {
     if m.collapsed {
         return el().w(0.0);
     }
-    let p = appearance.palette();
+    let p = sidebar_palette(appearance);
     let base_surface = match m
         .background_color
         .as_deref()
@@ -843,7 +859,7 @@ fn section(
     row_h: f32,
 ) -> El {
     let icons_only = density == SidebarDensity::IconsOnly;
-    let p = appearance.palette();
+    let p = sidebar_palette(appearance);
     let custom_raw = sidebar_sections::raw_id(&sec.id).map(str::to_owned);
     let in_custom = custom_raw.is_some();
     let icon_color = sec
@@ -1224,7 +1240,7 @@ fn row_view(
     } else {
         format!("sidebar/row/{}", r.id)
     };
-    let p = appearance.palette();
+    let p = sidebar_palette(appearance);
     let fg = if r.disabled {
         p.text_disabled
     } else {
@@ -1617,7 +1633,7 @@ fn row_view(
 }
 
 fn capacity_hint(cap: &CapacityHint, appearance: theme::Appearance) -> El {
-    let p = appearance.palette();
+    let p = sidebar_palette(appearance);
     let total = cap.total.max(1);
     let free = (cap.free as f32 / total as f32).clamp(0.0, 1.0);
     col()

@@ -1217,6 +1217,10 @@ impl AppState {
             file_area: self
                 .active_backdrop()
                 .map(|b| crate::theme::Color::from_hex(b.base)),
+            sidebar: cfg
+                .sidebar_color
+                .as_deref()
+                .and_then(crate::theme::Color::parse_hex),
         }
     }
 

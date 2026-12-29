@@ -1126,9 +1126,9 @@ mod tests {
                 let _ = rt.frame(0.0);
                 rt.click("settings-theme-option-0");
                 let _ = rt.frame(0.0);
-                assert_eq!(rt.state.appearance(), Appearance::Mocha);
+                assert_eq!(rt.state.appearance(), Appearance::YaruDark);
                 rt.state.system_dark.set(false);
-                assert_eq!(rt.state.appearance(), Appearance::Latte);
+                assert_eq!(rt.state.appearance(), Appearance::YaruLight);
                 rt.click("preferences/close");
             })
             .expect("preferences window");

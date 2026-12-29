@@ -299,6 +299,11 @@ palette! {
     scrollbar_thumb_hover: "color.scrollbar.thumb.hover" = "#FFFFFF80" / "#FFFFFF80" / "#292147A6",
     skeleton_base: "color.skeleton.base" = "#222739" / "#2B2D31" / "#EBE8E3",
     skeleton_shine: "color.skeleton.shine" = "#30354F" / "#383B40" / "#F7F4EF",
+    sidebar: "color.sidebar" = "#191919" / "#191919" / "#F0F0F0",
+    sidebar_hover: "color.sidebar.hover" = "#262626" / "#262626" / "#E6E6E6",
+    sidebar_active: "color.sidebar.active" = "#303030" / "#303030" / "#DCDCDC",
+    sidebar_text: "color.sidebar.text" = "#F3F4F6" / "#F3F4F6" / "#272538",
+    sidebar_muted: "color.sidebar.muted" = "#ADB1BA" / "#ADB1BA" / "#686477",
 }
 
 /// User color customizations applied on top of the base theme palette.
@@ -320,6 +325,8 @@ pub struct ThemeCustom {
     /// Base color of the built-in dark backdrop: the file area goes
     /// near-black and the sidebar a distinct gray, in every theme.
     pub file_area: Option<Color>,
+    /// User-selected sidebar color; `None` keeps the mode default.
+    pub sidebar: Option<Color>,
 }
 
 impl Default for ThemeCustom {
@@ -331,6 +338,7 @@ impl Default for ThemeCustom {
             opacity: 100,
             glass: 100,
             file_area: None,
+            sidebar: None,
         }
     }
 }
@@ -384,6 +392,7 @@ static ACTIVE_CUSTOM: std::sync::RwLock<ThemeCustom> = std::sync::RwLock::new(Th
     opacity: 100,
     glass: 100,
     file_area: None,
+    sidebar: None,
 });
 
 /// Updates the active color customization read by [`Appearance::palette`].
@@ -487,34 +496,83 @@ impl Palette {
         }
 
         if let Some(base) = custom.file_area {
-            // Ubuntu Files system: near-black file area, distinct gray
-            // sidebar/chrome, light text — in every theme, so folders and
-            // names stay clear on the dark backdrop.
             let white = Color::from_hex("#FFFFFF");
-            self.bg = base;
-            self.surface = base.mix(white, 0.16);
-            self.surface_hover = base.mix(white, 0.17);
-            self.surface_active = base.mix(white, 0.23);
-            self.surface_overlay = base.mix(white, 0.15);
-            self.surface_inset = base.mix(Color::from_hex("#000000"), 0.35);
-            self.border_subtle = base.mix(white, 0.16);
-            self.border = base.mix(white, 0.24);
-            self.border_strong = base.mix(white, 0.36);
-            self.selection = base.mix(self.accent, 0.34);
-            self.selection_inactive = base.mix(white, 0.18);
-            self.accent_muted = base.mix(self.accent, 0.30);
-            self.tooltip_bg = base.mix(white, 0.20);
-            self.tooltip_text = Color::from_hex("#F5F6F8");
-            self.skeleton_base = base.mix(white, 0.13);
-            self.skeleton_shine = base.mix(white, 0.20);
-            if !is_dark {
-                self.text_primary = Color::from_hex("#F3F4F6");
-                self.text_secondary = Color::from_hex("#C9CCD3");
-                self.text_muted = Color::from_hex("#ADB1BA");
-                self.text_disabled = Color::from_hex("#9397A1");
-                self.scrollbar_thumb = Color::from_hex("#FFFFFF66");
-                self.scrollbar_thumb_hover = Color::from_hex("#FFFFFF80");
+            let black = Color::from_hex("#000000");
+            if is_dark {
+                // Ubuntu Files system: near-black file area and the
+                // near-black sidebar grade A (#191919 for Ubuntu Black),
+                // distinct from the file area, in every dark theme.
+                self.bg = base;
+                self.surface = base.mix(white, 0.16);
+                self.surface_hover = base.mix(white, 0.17);
+                self.surface_active = base.mix(white, 0.23);
+                self.surface_overlay = base.mix(white, 0.15);
+                self.surface_inset = base.mix(black, 0.35);
+                self.border_subtle = base.mix(white, 0.16);
+                self.border = base.mix(white, 0.24);
+                self.border_strong = base.mix(white, 0.36);
+                self.selection = base.mix(self.accent, 0.34);
+                self.selection_inactive = base.mix(white, 0.18);
+                self.accent_muted = base.mix(self.accent, 0.30);
+                self.tooltip_bg = base.mix(white, 0.20);
+                self.tooltip_text = Color::from_hex("#F5F6F8");
+                self.skeleton_base = base.mix(white, 0.13);
+                self.skeleton_shine = base.mix(white, 0.20);
+                self.sidebar = base.mix(white, 0.0612);
+                self.sidebar_hover = base.mix(white, 0.10);
+                self.sidebar_active = base.mix(white, 0.15);
+                self.sidebar_text = Color::from_hex("#F3F4F6");
+                self.sidebar_muted = Color::from_hex("#ADB1BA");
+            } else {
+                // Light mode: the dark backdrop becomes a faint tint on a
+                // light file area (washed out further when drawn), dark
+                // text, and a light sidebar — never dark surfaces.
+                self.bg = base.mix(white, 0.94);
+                self.surface = base.mix(white, 0.90);
+                self.surface_hover = base.mix(white, 0.84);
+                self.surface_active = base.mix(white, 0.78);
+                self.surface_overlay = white;
+                self.surface_inset = base.mix(white, 0.96);
+                self.border_subtle = base.mix(white, 0.82);
+                self.border = base.mix(white, 0.72);
+                self.border_strong = base.mix(white, 0.55);
+                self.text_primary = Color::from_hex("#1F1F1F");
+                self.text_secondary = Color::from_hex("#3D3D3D");
+                self.text_muted = Color::from_hex("#5A5A5A");
+                self.text_disabled = Color::from_hex("#8A8A8A");
+                self.selection = white.mix(self.accent, 0.22);
+                self.selection_inactive = base.mix(white, 0.84);
+                self.accent_muted = white.mix(self.accent, 0.16);
+                self.tooltip_bg = Color::from_hex("#2B2B2B");
+                self.tooltip_text = Color::from_hex("#FFFFFF");
+                self.skeleton_base = base.mix(white, 0.88);
+                self.skeleton_shine = base.mix(white, 0.94);
+                self.scrollbar_thumb = Color::from_hex("#2921478C");
+                self.scrollbar_thumb_hover = Color::from_hex("#292147A6");
+                self.sidebar = Color::from_hex("#F0F0F0");
+                self.sidebar_hover = Color::from_hex("#E6E6E6");
+                self.sidebar_active = Color::from_hex("#DCDCDC");
+                self.sidebar_text = Color::from_hex("#1F1F1F");
+                self.sidebar_muted = Color::from_hex("#5A5A5A");
             }
+        }
+
+        if let Some(sidebar) = custom.sidebar {
+            // Exact user color; hover/active step toward the readable
+            // ink and the sidebar text flips black/white by contrast,
+            // so light sidebars work in dark mode and vice versa.
+            let black = Color::from_hex("#111111");
+            let white = Color::from_hex("#FFFFFF");
+            let ink = if black.contrast_ratio(sidebar) >= white.contrast_ratio(sidebar) {
+                black
+            } else {
+                white
+            };
+            self.sidebar = sidebar;
+            self.sidebar_hover = sidebar.mix(ink, 0.08);
+            self.sidebar_active = sidebar.mix(ink, 0.16);
+            self.sidebar_text = ink;
+            self.sidebar_muted = ink.mix(sidebar, 0.38);
         }
 
         if custom.has_background_image {
@@ -787,6 +845,11 @@ fn named_palette(
         },
         skeleton_base: toward_text(surface, 0.06),
         skeleton_shine: toward_text(surface, 0.14),
+        sidebar: surface,
+        sidebar_hover: toward_text(surface, 0.10),
+        sidebar_active: toward_text(surface, 0.16),
+        sidebar_text: text,
+        sidebar_muted: muted,
     }
 }
 
@@ -1014,8 +1077,8 @@ impl ThemeMode {
             Self::GitHubLight => Appearance::GitHubLight,
             Self::Synthwave => Appearance::Synthwave,
             Self::Cobalt => Appearance::Cobalt,
-            Self::System if system_dark => Appearance::Mocha,
-            Self::System => Appearance::Latte,
+            Self::System if system_dark => Appearance::YaruDark,
+            Self::System => Appearance::YaruLight,
         }
     }
 }
@@ -1027,7 +1090,7 @@ mod tests {
 
     #[test]
     fn palettes_define_the_same_tokens() {
-        assert_eq!(Palette::TOKEN_COUNT, 37);
+        assert_eq!(Palette::TOKEN_COUNT, 42);
         let dark = DARK.tokens();
         let light = LIGHT.tokens();
         assert_eq!(dark.len(), Palette::TOKEN_COUNT);
@@ -1130,9 +1193,48 @@ mod tests {
         assert_eq!(ThemeMode::default(), ThemeMode::YaruDark);
         assert_eq!(ThemeMode::Dark.resolve(false), Appearance::Dark);
         assert_eq!(ThemeMode::Light.resolve(true), Appearance::Light);
-        assert_eq!(ThemeMode::System.resolve(true), Appearance::Mocha);
-        assert_eq!(ThemeMode::System.resolve(false), Appearance::Latte);
-        assert_eq!(ThemeMode::System.resolve(false), Appearance::Latte);
+        assert_eq!(ThemeMode::System.resolve(true), Appearance::YaruDark);
+        assert_eq!(ThemeMode::System.resolve(false), Appearance::YaruLight);
+        assert_eq!(ThemeMode::System.resolve(false), Appearance::YaruLight);
+    }
+
+    #[test]
+    fn default_dark_sidebar_is_grade_a_and_light_mode_is_light() {
+        let custom = ThemeCustom {
+            file_area: Some(Color::from_hex("#0A0A0A")),
+            ..ThemeCustom::default()
+        };
+        let dark = Appearance::YaruDark.base_palette().with_custom(custom, true);
+        assert_eq!(dark.sidebar, Color::from_hex("#191919"));
+        assert!(dark.sidebar_text.contrast_ratio(dark.sidebar) >= 4.5);
+        let light = Appearance::YaruLight
+            .base_palette()
+            .with_custom(custom, false);
+        assert_eq!(light.sidebar, Color::from_hex("#F0F0F0"));
+        assert!(light.bg.relative_luminance() > 0.7, "light bg {}", light.bg);
+        assert!(light.text_primary.contrast_ratio(light.bg) >= 4.5);
+        assert!(light.sidebar_text.contrast_ratio(light.sidebar) >= 4.5);
+    }
+
+    #[test]
+    fn sidebar_color_presets_keep_sidebar_text_legible() {
+        for hex in [
+            "#191919", "#16233F", "#17352A", "#3D1E28", "#F0F0F0", "#DCEEFF", "#FBE3EC",
+        ] {
+            let custom = ThemeCustom {
+                file_area: Some(Color::from_hex("#0A0A0A")),
+                sidebar: Some(Color::from_hex(hex)),
+                ..ThemeCustom::default()
+            };
+            for is_dark in [true, false] {
+                let p = Appearance::YaruDark.base_palette().with_custom(custom, is_dark);
+                assert_eq!(p.sidebar, Color::from_hex(hex));
+                assert!(
+                    p.sidebar_text.contrast_ratio(p.sidebar) >= 4.5,
+                    "{hex} dark={is_dark}"
+                );
+            }
+        }
     }
 
     #[test]

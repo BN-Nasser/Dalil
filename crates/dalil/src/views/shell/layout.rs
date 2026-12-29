@@ -655,15 +655,19 @@ pub(super) fn pane_content(
         let _ = backdrop;
     }
     {
-        // Darkness dim also covers a custom/folder image backdrop.
+        // Darkness dim also covers a custom/folder image backdrop. In
+        // light mode the same backdrop is washed toward white instead,
+        // so dark folder names stay clear on a light file area.
         let darkness = f32::from(s.backdrop_darkness()) / 100.0;
-        if darkness > 0.0 && (builtin.is_some() || s.backdrop_pixels.is_some()) {
+        let light = !appearance.is_dark();
+        let wash = if light { darkness.max(0.94) } else { darkness };
+        if wash > 0.0 && (builtin.is_some() || s.backdrop_pixels.is_some()) {
             content = content.child(
                 el().key(format!("pane/{}/backdrop-dim", pane.id))
                     .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                     .fill(
-                        theme::Color::from_hex("#000000")
-                            .with_alpha((darkness * 255.0) as u8)
+                        theme::Color::from_hex(if light { "#FFFFFF" } else { "#000000" })
+                            .with_alpha((wash * 255.0) as u8)
                             .ink(),
                     )
                     .paint_order(-4)

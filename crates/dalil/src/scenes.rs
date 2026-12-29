@@ -100,6 +100,11 @@ pub const ALL: &[Scene] = &[
     ("panes-4", panes_4),
     ("sidebar-normal", sidebar_normal),
     ("backdrop-ubuntu-black", backdrop_ubuntu_black),
+    ("default-dark-a", default_dark_a),
+    ("light-mode", light_mode),
+    ("sidebar-navy", sidebar_navy),
+    ("sidebar-light-in-dark", sidebar_light_in_dark),
+    ("settings-appearance", settings_appearance),
     ("backdrop-deep-space", backdrop_deep_space),
     ("backdrop-galaxy-teal", backdrop_galaxy_teal),
     ("backdrop-midnight-navy", backdrop_midnight_navy),
@@ -2517,4 +2522,72 @@ fn symlink_result(state: &mut AppState) {
         .selection
         .select_only(&link);
     state.set_status("Create Symbolic Link: notes (link).txt");
+}
+
+fn appearance_scene(
+    state: &mut AppState,
+    appearance: Appearance,
+    theme: dalil_core::config::Theme,
+    sidebar_color: Option<&str>,
+) {
+    files_with(state, appearance);
+    let root = fixture("files");
+    let mut cfg = dalil_core::config::ConfigFile::from_source(root.join("config.toml"), "");
+    cfg.config_mut().general.language = dalil_core::config::Language::En;
+    cfg.config_mut().appearance.theme = theme;
+    cfg.config_mut().appearance.backdrop = "ubuntu-black".to_owned();
+    cfg.config_mut().appearance.sidebar_color = sidebar_color.map(str::to_owned);
+    state.config = Some(cfg);
+    state.backdrop_override = Some("ubuntu-black".to_owned());
+    for sec in &mut state.shell.sidebar.sections {
+        sec.collapsed = false;
+    }
+    crate::theme::set_custom(state.active_theme_custom());
+    state.sync_shell();
+    for sec in &mut state.shell.sidebar.sections {
+        sec.collapsed = false;
+    }
+}
+
+fn default_dark_a(state: &mut AppState) {
+    appearance_scene(
+        state,
+        Appearance::YaruDark,
+        dalil_core::config::Theme::YaruDark,
+        None,
+    );
+}
+
+fn light_mode(state: &mut AppState) {
+    appearance_scene(
+        state,
+        Appearance::YaruLight,
+        dalil_core::config::Theme::YaruLight,
+        None,
+    );
+}
+
+fn sidebar_navy(state: &mut AppState) {
+    appearance_scene(
+        state,
+        Appearance::YaruDark,
+        dalil_core::config::Theme::YaruDark,
+        Some("#16233F"),
+    );
+}
+
+fn sidebar_light_in_dark(state: &mut AppState) {
+    appearance_scene(
+        state,
+        Appearance::YaruDark,
+        dalil_core::config::Theme::YaruDark,
+        Some("#DCEEFF"),
+    );
+}
+
+fn settings_appearance(state: &mut AppState) {
+    use crate::views::shell::preferences::{SettingsTab, switch_tab};
+    light_mode(state);
+    crate::views::shell::preferences::open(state, true);
+    switch_tab(state, SettingsTab::Colors);
 }

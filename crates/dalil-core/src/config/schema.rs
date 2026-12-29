@@ -246,6 +246,10 @@ pub struct Appearance {
     /// Optional background tint hex color (`#RRGGBB`), or `None` for no tint.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background_tint: Option<String>,
+    /// Sidebar color (`#RRGGBB`), or `None` for the mode default
+    /// (near-black in dark mode, light gray in light mode).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar_color: Option<String>,
     /// Optional path to a background image rendered softly behind the window.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background_image: Option<String>,
@@ -296,6 +300,7 @@ impl Default for Appearance {
             theme: Theme::default(),
             accent: None,
             background_tint: None,
+            sidebar_color: None,
             background_image: None,
             backdrop: default_backdrop(),
             backdrop_darkness: default_backdrop_darkness(),

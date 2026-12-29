@@ -326,6 +326,56 @@ fn theme_index(theme: Theme) -> usize {
     THEME_CHOICES.iter().position(|t| *t == theme).unwrap_or(0)
 }
 
+/// Dark / Light / System, front and center in Settings (not buried in
+/// the theme list). Picking one selects the matching Yaru pair member;
+/// named themes stay available in the Theme select below.
+fn appearance_mode_index(theme: Theme) -> usize {
+    match theme {
+        Theme::System => 2,
+        Theme::Latte
+        | Theme::Light
+        | Theme::YaruLight
+        | Theme::RosePineDawn
+        | Theme::SolarizedLight
+        | Theme::AyuLight
+        | Theme::GitHubLight => 1,
+        _ => 0,
+    }
+}
+
+fn pick_appearance_mode(s: &mut AppState, index: usize) {
+    if let Some(Panel::Settings { config: d, .. }) = &mut s.shell.overlays.preferences {
+        d.appearance.theme = match index {
+            1 => Theme::YaruLight,
+            2 => Theme::System,
+            _ => Theme::YaruDark,
+        };
+    }
+    crate::poll::apply_theme(s);
+}
+
+/// Sidebar color presets: dark and light, colorful beyond gray.
+/// `None` (Default) is near-black #191919 in dark mode and light gray
+/// in light mode.
+pub(super) const SIDEBAR_COLOR_PRESETS: [(&str, &str); 16] = [
+    ("Near Black", "#191919"),
+    ("Charcoal", "#262626"),
+    ("Navy", "#16233F"),
+    ("Indigo", "#25224A"),
+    ("Plum", "#35203E"),
+    ("Forest", "#17352A"),
+    ("Teal", "#123A3A"),
+    ("Burgundy", "#3D1E28"),
+    ("Bronze", "#3A2C1C"),
+    ("Slate", "#2B3440"),
+    ("Light Gray", "#F0F0F0"),
+    ("Warm Sand", "#F3EAD8"),
+    ("Sky", "#DCEEFF"),
+    ("Mint", "#DFF5E8"),
+    ("Rose", "#FBE3EC"),
+    ("Lavender", "#E9E4FF"),
+];
+
 fn pick_backdrop_image(s: &mut AppState, tx: &mut Tx) {
     let directory = s.home.clone();
     let options = rune::FileDialogOptions {
@@ -970,6 +1020,18 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                         lang_index,
                         pick_language,
                     );
+                    let mode_title = t("settings.appearance_mode");
+                    let mode_select = form.select(
+                        "settings-appearance-mode",
+                        &mode_title,
+                        &[
+                            &t("settings.appearance_mode.dark"),
+                            &t("settings.appearance_mode.light"),
+                            &t("settings.appearance_mode.system"),
+                        ],
+                        appearance_mode_index(c.appearance.theme),
+                        pick_appearance_mode,
+                    );
                     let theme_title = t("settings.theme");
                     let theme_select = form.select(
                         "settings-theme",
@@ -1006,6 +1068,8 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                         .py(4.)
                         .child(look.row(&lang_label, lang_select))
                         .child(rune_settings::divider(look.border))
+                        .child(look.row(&mode_title, mode_select))
+                        .child(rune_settings::divider(look.border))
                         .child(look.row(&theme_title, theme_select))
                         .child(rune_settings::divider(look.border))
                         .child(look.row(&icon_style_label, icon_style_select))
@@ -1025,6 +1089,76 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                         pick_theme_choice,
                     );
 
+                    let mode_title = t("settings.appearance_mode");
+                    let mode_select = form.select(
+                        "settings-appearance-mode",
+                        &mode_title,
+                        &[
+                            &t("settings.appearance_mode.dark"),
+                            &t("settings.appearance_mode.light"),
+                            &t("settings.appearance_mode.system"),
+                        ],
+                        appearance_mode_index(c.appearance.theme),
+                        pick_appearance_mode,
+                    );
+                    // Sidebar color swatches (dark + light, beyond gray).
+                    let sidebar_title = t("settings.sidebar_color");
+                    let mut sidebar_swatches = col().gap(6.0).center();
+                    let sidebar_choices: Vec<Option<(&str, &str)>> = std::iter::once(None)
+                        .chain(SIDEBAR_COLOR_PRESETS.iter().map(|preset| Some(*preset)))
+                        .collect();
+                    for chunk in sidebar_choices.chunks(9) {
+                        let mut swatch_row = row().gap(6.0).center_y();
+                        for choice in chunk {
+                            let (name, hex) = match choice {
+                                None => (t("settings.sidebar_color.default"), None),
+                                Some((name, hex)) => ((*name).to_owned(), Some(*hex)),
+                            };
+                            let selected = match hex {
+                                None => c.appearance.sidebar_color.is_none(),
+                                Some(hex) => c
+                                    .appearance
+                                    .sidebar_color
+                                    .as_deref()
+                                    .is_some_and(|v| v.eq_ignore_ascii_case(hex)),
+                            };
+                            let fill = hex
+                                .map(theme::Color::from_hex)
+                                .unwrap_or(p.sidebar);
+                            let picked = hex.map(str::to_owned);
+                            swatch_row = swatch_row.child(
+                                el().key(format!(
+                                    "settings-sidebar-color-{}",
+                                    hex.unwrap_or("default")
+                                ))
+                                .size(26.0, 26.0)
+                                .radius(theme::RADIUS_PILL)
+                                .fill(fill.ink())
+                                .border(
+                                    if selected { 2.5 } else { 1.0 },
+                                    if selected {
+                                        p.accent.ink()
+                                    } else {
+                                        p.border_strong.ink()
+                                    },
+                                )
+                                .focusable(true)
+                                .role("button")
+                                .label(name.clone())
+                                .help(name)
+                                .cursor(rune::Cursor::Pointer)
+                                .on_press(move |s: &mut AppState, _: &mut Tx| {
+                                    if let Some(Panel::Settings { config: d, .. }) =
+                                        &mut s.shell.overlays.preferences
+                                    {
+                                        d.appearance.sidebar_color = picked.clone();
+                                    }
+                                    crate::poll::apply_theme(s);
+                                }),
+                            );
+                        }
+                        sidebar_swatches = sidebar_swatches.child(swatch_row);
+                    }
                     let current_accent = c
                         .appearance
                         .accent
@@ -1521,7 +1655,11 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                         .child(
                             look.group(&t("settings.theme"))
                                 .py(4.)
+                                .child(look.row(&mode_title, mode_select))
+                                .child(rune_settings::divider(look.border))
                                 .child(look.row(&theme_title, theme_select))
+                                .child(rune_settings::divider(look.border))
+                                .child(look.row(&sidebar_title, sidebar_swatches))
                                 .child(rune_settings::divider(look.border))
                                 // Taller than a plain row: the buttons need air around them.
                                 .child(
