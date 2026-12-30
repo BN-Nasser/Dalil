@@ -628,6 +628,7 @@
   "ops.open_terminal": "Abrir terminal aquí",
   "ops.open_with": "Abrir con…",
   "ops.open_with_none": "Ninguna aplicación puede abrir este archivo",
+  "ops.pasted_image": "Pegado {{name}}",
   "ops.paste": "Pegar",
   "ops.progress.bytes": "{{done}} de {{total}}",
   "ops.progress.cancel": "Cancelar",
