@@ -2717,15 +2717,19 @@ impl AppState {
         self.mark_session_dirty();
     }
 
-    /// Drag the sidebar edge by `dx` points (inverted in RTL, where the
-    /// sidebar sits on the right). The width clamps to the design range and
-    /// persists through the debounced session save.
-    pub fn resize_sidebar_by(&mut self, dx: f32, rtl: bool) {
-        let delta = if rtl { -dx } else { dx };
-        if delta == 0.0 || !delta.is_finite() {
+    /// Resize the sidebar from the width it had when the drag started.
+    /// Rune's `Drag::dx` is the pointer's total travel since the press, not
+    /// a per-event delta, so the width must be computed absolutely from the
+    /// grab point: adding `dx` on every Move double-counts it and the edge
+    /// jumps ahead of the pointer (inverted in RTL, where the sidebar sits
+    /// on the right). The width clamps to the design range and persists
+    /// through the debounced session save.
+    pub fn resize_sidebar_from(&mut self, start_width: f32, total_dx: f32, rtl: bool) {
+        let delta = if rtl { -total_dx } else { total_dx };
+        if !delta.is_finite() || !start_width.is_finite() {
             return;
         }
-        let next = (self.shell.sidebar.resolved_width() + delta).clamp(
+        let next = (start_width + delta).clamp(
             crate::views::metrics::SIDEBAR_MIN,
             crate::views::metrics::SIDEBAR_MAX,
         );

@@ -461,10 +461,12 @@ fn sidebar_resize_handle(appearance: theme::Appearance) -> El {
         .hover_fill(p.accent_muted.ink())
         .cursor(rune::Cursor::ResizeColumn)
         .scroll_bar_hover("sidebar/sections")
-        .on_drag(move |s: &mut AppState, d, _tx| {
-            if d.phase == rune::Phase::Move {
-                s.resize_sidebar_by(d.dx, rtl);
-            }
+        .on_drag(move |s: &mut AppState, d, _tx| match d.phase {
+            // Remember the grab width; Move then tracks the pointer
+            // one-to-one from it (d.dx is total travel since the press).
+            rune::Phase::Down => d.data = s.shell.sidebar.resolved_width(),
+            rune::Phase::Move => s.resize_sidebar_from(d.data, d.dx, rtl),
+            rune::Phase::Up => {}
         })
 }
 

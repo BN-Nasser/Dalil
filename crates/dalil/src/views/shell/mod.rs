@@ -1171,6 +1171,43 @@ mod tests {
     }
 
     #[test]
+    fn sidebar_resize_drag_tracks_the_pointer_one_to_one() {
+        on_big_stack(|| {
+            let mut rt = app_runtime(ShellView::sample());
+            let start = rt.state.shell.sidebar.resolved_width();
+            let (x, y) = rt.find("divider/sidebar").expect("sidebar divider");
+            rt.pointer_down(x, y);
+            let _ = rt.frame(0.016);
+            // Drag right in small steps, like a real mouse: the width must
+            // follow the pointer exactly at every step, never jump ahead.
+            for step in 1..=6 {
+                rt.pointer_move(x + step as f32 * 10.0, y);
+                let _ = rt.frame(0.016);
+                let width = rt.state.shell.sidebar.resolved_width();
+                assert!(
+                    (width - (start + step as f32 * 10.0)).abs() < 0.5,
+                    "step {step}: width {width} should track pointer at {}",
+                    start + step as f32 * 10.0
+                );
+            }
+            // And back left past the start, still one-to-one.
+            for step in (0..=6).rev() {
+                rt.pointer_move(x + step as f32 * 10.0 - 20.0, y);
+                let _ = rt.frame(0.016);
+                let width = rt.state.shell.sidebar.resolved_width();
+                assert!(
+                    (width - (start + step as f32 * 10.0 - 20.0)).abs() < 0.5,
+                    "return step {step}: width {width} should track pointer at {}",
+                    start + step as f32 * 10.0 - 20.0
+                );
+            }
+            rt.pointer_up(x - 20.0, y);
+            let _ = rt.frame(0.016);
+            assert!((rt.state.shell.sidebar.resolved_width() - (start - 20.0)).abs() < 0.5);
+        });
+    }
+
+    #[test]
     fn keyboard_shortcuts_reach_the_shell_actions() {
         on_big_stack(|| {
             let mut rt = app_runtime(ShellView::sample());
