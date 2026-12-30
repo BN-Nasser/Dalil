@@ -1069,25 +1069,72 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                         pick_theme_choice,
                     );
                     let icon_style_label = t("settings.sidebar_icon_style");
-                    let icon_style_labels: Vec<String> =
-                        dalil_core::config::sidebar::SidebarIconStyle::ALL
-                            .iter()
-                            .map(|style| t(&format!("sidebar.icon_style.{}", style.name())))
-                            .collect();
-                    let icon_style_index = dalil_core::config::sidebar::SidebarIconStyle::ALL
-                        .iter()
-                        .position(|style| *style == c.sidebar.icon_style)
-                        .unwrap_or(0);
-                    let icon_style_select = form.select(
-                        "settings-sidebar-icon-style",
-                        &icon_style_label,
-                        &icon_style_labels
-                            .iter()
-                            .map(String::as_str)
-                            .collect::<Vec<_>>(),
-                        icon_style_index,
-                        pick_sidebar_icon_style,
-                    );
+                    // Visual picker: every style shows real sample glyphs
+                    // (folder, bookmark, star, drive) in that style.
+                    let mut icon_style_grid = col().w_full().gap(6.0).center();
+                    for (chunk_index, chunk) in dalil_core::config::sidebar::SidebarIconStyle::ALL
+                        .chunks(4)
+                        .enumerate()
+                    {
+                        let mut grid_row = row().gap(6.0).center_y();
+                        for (offset, style) in chunk.iter().enumerate() {
+                            let index = chunk_index * 4 + offset;
+                            let selected = *style == c.sidebar.icon_style;
+                            let name = t(&format!("sidebar.icon_style.{}", style.name()));
+                            let mut samples = row().gap(4.0).center_y();
+                            for glyph_kind in [
+                                crate::views::sidebar::SidebarGlyph::Folder,
+                                crate::views::sidebar::SidebarGlyph::Bookmark,
+                                crate::views::sidebar::SidebarGlyph::Star,
+                                crate::views::sidebar::SidebarGlyph::Drive,
+                            ] {
+                                samples = samples.child(crate::views::sidebar::styled_row_icon(
+                                    glyph_kind,
+                                    false,
+                                    *style,
+                                    p.text_secondary,
+                                    &p,
+                                ));
+                            }
+                            let mut cell = col()
+                                .key(format!("settings-sidebar-icon-{}", style.name()))
+                                .size(118.0, 64.0)
+                                .center()
+                                .gap(4.0)
+                                .radius(theme::RADIUS_MD)
+                                .focusable(true)
+                                .role("button")
+                                .label(name.clone())
+                                .help(name.clone())
+                                .cursor(rune::Cursor::Pointer)
+                                .hover_fill(p.surface_hover.ink())
+                                .on_press(move |s: &mut AppState| {
+                                    pick_sidebar_icon_style(s, index);
+                                })
+                                .child(samples)
+                                .child(
+                                    txt(name, TYPE_MICRO, p.text_secondary.ink())
+                                        .max_w(110.0)
+                                        .truncate(),
+                                );
+                            if selected {
+                                cell = cell.fill(p.accent_muted.ink()).border(1.5, p.accent.ink());
+                            }
+                            grid_row = grid_row.child(cell);
+                        }
+                        icon_style_grid = icon_style_grid.child(grid_row);
+                    }
+                    let icon_style_picker = col()
+                        .w_full()
+                        .gap(8.0)
+                        .px(16.0)
+                        .py(10.0)
+                        .child(txt(
+                            icon_style_label.clone(),
+                            TYPE_BODY,
+                            p.text_primary.ink(),
+                        ))
+                        .child(icon_style_grid);
                     look.group(&section_title)
                         .key("preferences/general")
                         .py(4.)
@@ -1097,7 +1144,7 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                         .child(rune_settings::divider(look.border))
                         .child(look.row(&theme_title, theme_select))
                         .child(rune_settings::divider(look.border))
-                        .child(look.row(&icon_style_label, icon_style_select))
+                        .child(icon_style_picker)
                         .child(rune_settings::divider(look.border))
                         .child(super::dalil_hard::default_manager_settings(s, look))
                 }
@@ -1402,7 +1449,13 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                         for choice in chunk {
                             let (name, hex) = match choice {
                                 None => (t("settings.colors.folder_gold"), None),
-                                Some((name, hex)) => ((*name).to_owned(), Some(*hex)),
+                                // "yaru-gray" reads as "Yaru gray" under the folder.
+                                Some((name, hex)) => {
+                                    let pretty = name.replace('-', " ");
+                                    let pretty =
+                                        format!("{}{}", pretty[..1].to_uppercase(), &pretty[1..]);
+                                    (pretty, Some(*hex))
+                                }
                             };
                             let selected = match hex {
                                 None => c.appearance.folder_color.is_none(),
@@ -1421,7 +1474,7 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                                     "settings-folder-color-{}",
                                     hex.unwrap_or("default")
                                 ))
-                                .size(58.0, 62.0)
+                                .size(64.0, 72.0)
                                 .center()
                                 .gap(2.0)
                                 .radius(theme::RADIUS_MD)
@@ -1438,16 +1491,27 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                                         d.appearance.folder_color = picked.clone();
                                     }
                                 })
-                                .child(crate::views::glyph(
-                                    crate::views::files::folder_style_icon(
-                                        c.appearance.folder_icon_style,
-                                    ),
-                                    38.0,
-                                    color.ink(),
-                                ))
+                                .child(
+                                    if c.appearance.folder_icon_style
+                                        == dalil_core::config::FolderIconStyle::Yaru
+                                    {
+                                        // Two-tone Ubuntu folder, so Yaru gray
+                                        // looks like the real thing, not a
+                                        // plain gray glyph.
+                                        crate::views::files::yaru_folder_icon(44.0, Some(color))
+                                    } else {
+                                        crate::views::glyph(
+                                            crate::views::files::folder_style_icon(
+                                                c.appearance.folder_icon_style,
+                                            ),
+                                            44.0,
+                                            color.ink(),
+                                        )
+                                    },
+                                )
                                 .child(
                                     txt(name, TYPE_MICRO, p.text_secondary.ink())
-                                        .max_w(54.0)
+                                        .max_w(72.0)
                                         .truncate(),
                                 );
                             if selected {
@@ -1476,8 +1540,9 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                             let picked = *style;
                             let mut cell = col()
                                 .key(format!("settings-folder-icon-{}", style.name()))
-                                .size(44.0, 44.0)
+                                .size(76.0, 74.0)
                                 .center()
+                                .gap(2.0)
                                 .radius(theme::RADIUS_MD)
                                 .focusable(true)
                                 .role("button")
@@ -1493,7 +1558,7 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                                 })
                                 .child(if *style == dalil_core::config::FolderIconStyle::Yaru {
                                     crate::views::files::yaru_folder_icon(
-                                        34.0,
+                                        42.0,
                                         c.appearance
                                             .folder_color
                                             .as_deref()
@@ -1502,10 +1567,19 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                                 } else {
                                     crate::views::glyph(
                                         crate::views::files::folder_style_icon(*style),
-                                        34.0,
+                                        42.0,
                                         preview_color.ink(),
                                     )
-                                });
+                                })
+                                .child(
+                                    txt(
+                                        t(&format!("settings.folder_icon.{}", style.name())),
+                                        TYPE_MICRO,
+                                        p.text_secondary.ink(),
+                                    )
+                                    .max_w(72.0)
+                                    .truncate(),
+                                );
                             if selected {
                                 cell = cell.fill(p.accent_muted.ink()).border(1.5, p.accent.ink());
                             }
@@ -1519,8 +1593,8 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                                     .pin(
                                         None,
                                         None,
-                                        Some(2.0),
-                                        Some(2.0),
+                                        Some(8.0),
+                                        Some(22.0),
                                     ),
                                 );
                             }

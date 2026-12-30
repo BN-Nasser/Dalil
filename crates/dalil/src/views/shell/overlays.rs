@@ -1265,6 +1265,18 @@ pub(super) fn search_hit_row(
             .hover_fill(p.surface_hover.ink())
             .press_fill(p.surface_active.ink());
     }
+    {
+        let target = hit.path.clone();
+        hit_row = hit_row.on_secondary_press(move |s: &mut AppState, press, tx: &mut Tx| {
+            super::dalil_medium::open_result_menu(
+                s,
+                target.clone(),
+                (press.x, press.y),
+                format!("search/hit/{index}"),
+                tx,
+            );
+        });
+    }
     if parent.is_some() {
         // Full parent path as the hover tooltip.
         hit_row = hit_row.help(
@@ -1288,9 +1300,11 @@ fn menu_items_max_h(menu: &MenuView, window_height: f32) -> f32 {
     // when it falls back to drawing inside a short window.
     let chrome = MENU_PAD * 2.0 + 2.0 + title_h + 16.0;
     if window_height > 0.0 {
-        (window_height - chrome).max(120.0)
+        // Never a full-height wall of commands: cap the menu and let the
+        // rest scroll, even on a tall maximized window.
+        (window_height - chrome).clamp(120.0, MENU_MAX_H)
     } else {
-        520.0
+        MENU_MAX_H
     }
 }
 
@@ -1323,15 +1337,19 @@ pub(super) fn context_menu(
                 });
         }
         if item.key == "__submenu-back" {
+            // `arg` is the submenu to return to (empty = top level), so
+            // nested submenus step back one level, not all the way out.
+            let back_to = item.arg.clone().filter(|arg| !arg.is_empty());
+            let hover_back = back_to.clone();
             return row
-                .on_hover_change(|s: &mut AppState, inside: bool, _: &mut Tx| {
+                .on_hover_change(move |s: &mut AppState, inside: bool, _: &mut Tx| {
                     if inside && let Some(menu) = s.shell.overlays.menu.as_mut() {
-                        menu.open_submenu = None;
+                        menu.open_submenu = hover_back.clone();
                     }
                 })
-                .on_press(|s: &mut AppState, _: &mut Tx| {
+                .on_press(move |s: &mut AppState, _: &mut Tx| {
                     if let Some(menu) = s.shell.overlays.menu.as_mut() {
-                        menu.open_submenu = None;
+                        menu.open_submenu = back_to.clone();
                     }
                 });
         }
@@ -1367,6 +1385,8 @@ pub(super) fn context_menu(
 
 /// Narrowest menu, in points.
 const MENU_MIN_W: f32 = 240.0;
+/// Tallest menu, in points (~18 rows); anything beyond scrolls.
+const MENU_MAX_H: f32 = 540.0;
 /// Padding between the menu surface and its items.
 const MENU_PAD: f32 = 4.0;
 /// Gap between items.
@@ -1473,9 +1493,10 @@ pub(super) fn menu_size(menu: &MenuView) -> (f32, f32) {
         width = width.max(row);
     }
     // Whole points: a fraction lost to rounding would ellipsize the widest label.
+    // Height is capped; the surface scrolls whatever does not fit.
     (
         (width + MENU_PAD * 2.0).ceil().max(MENU_MIN_W),
-        height.ceil(),
+        height.ceil().min(MENU_MAX_H + MENU_PAD * 2.0),
     )
 }
 

@@ -708,10 +708,24 @@ pub(crate) fn add_folders(s: &mut AppState, raw: &str, paths: &[PathBuf]) {
     for path in paths.iter().filter(|path| path.is_dir()) {
         changed |= file.config_mut().sidebar.add_path(raw, path);
     }
-    if !changed {
+    // Show the result: expand the section so the pinned folder is visible
+    // right where the user dropped it, and confirm with a toast. Dropping
+    // an already-pinned folder says so instead of looking broken.
+    let expanded = file.config_mut().sidebar.set_collapsed(raw, false);
+    let name = section_name(s, raw).unwrap_or_else(|| raw.to_owned());
+    if !changed && !expanded {
+        s.push_toast(
+            ToastLevel::Info,
+            t_args("sidebar.already_pinned", &[("name", name)]),
+        );
         return;
     }
-    save_sidebar_or_rollback(s, previous);
+    if save_sidebar_or_rollback(s, previous) && changed {
+        s.push_toast(
+            ToastLevel::Success,
+            t_args("sidebar.pinned_to", &[("name", name)]),
+        );
+    }
 }
 
 /// Unpin `path` from custom section `raw`.

@@ -109,6 +109,111 @@ pub(super) fn menu_entry(
     }
 }
 
+/// Fold a flat context-menu list into a short top level: only the basics
+/// stay visible (open, cut/copy/paste, rename, trash, preview, new,
+/// properties); everything secondary moves into named submenus so the menu
+/// is never a full-height wall of commands. Unknown keys land in Tools, so
+/// a future entry cannot silently bloat the top level again.
+fn compact_context_items(items: Vec<MenuItemView>) -> Vec<MenuItemView> {
+    const KEEP: &[&str] = &[
+        "open",
+        "open-tab",
+        "new-folder",
+        "copy",
+        "cut",
+        "paste",
+        "rename",
+        "trash",
+        "preview",
+    ];
+    const ORGANIZE: &[&str] = &[
+        "open-new-tabs",
+        "new-file",
+        "toggle-star",
+        "add-text-tags",
+        "tags",
+        "sidebar-sections",
+        "folder-color",
+        "folder-icon",
+        "change-icon",
+        "reset-icon",
+        "drawer-add",
+        "duplicate",
+        "create-symlink",
+        "copy-path",
+        "copy-other-pane",
+        "move-other-pane",
+        "gtk-bookmark",
+    ];
+    const VIEW: &[&str] = &[
+        "select-all",
+        "deselect-all",
+        "hidden",
+        "refresh",
+        "clear-clipboard",
+    ];
+    const MORE_DELETE: &[&str] = &["throw-trash", "delete"];
+    let mut top: Vec<MenuItemView> = Vec::new();
+    let mut organize: Vec<MenuItemView> = Vec::new();
+    let mut tools: Vec<MenuItemView> = Vec::new();
+    let mut view: Vec<MenuItemView> = Vec::new();
+    let mut more_delete: Vec<MenuItemView> = Vec::new();
+    let mut properties: Option<MenuItemView> = None;
+    for item in items {
+        if item.separator {
+            continue;
+        }
+        match item.key.as_str() {
+            "properties" => properties = Some(item),
+            key if KEEP.contains(&key) => top.push(item),
+            key if ORGANIZE.contains(&key) => organize.push(item),
+            key if VIEW.contains(&key) => view.push(item),
+            key if MORE_DELETE.contains(&key) => more_delete.push(item),
+            _ => tools.push(item),
+        }
+    }
+    let mut out: Vec<MenuItemView> = Vec::new();
+    // Basics, grouped: open/new first, then edit, then trash/preview.
+    let group = |out: &mut Vec<MenuItemView>, keys: &[&str], top: &mut Vec<MenuItemView>| {
+        let mut added = false;
+        for key in keys {
+            if let Some(at) = top.iter().position(|item| item.key == *key) {
+                if !added && !out.is_empty() {
+                    out.push(MenuItemView::separator());
+                }
+                out.push(top.remove(at));
+                added = true;
+            }
+        }
+    };
+    group(&mut out, &["open", "open-tab", "new-folder"], &mut top);
+    group(&mut out, &["cut", "copy", "paste", "rename"], &mut top);
+    group(&mut out, &["trash", "preview"], &mut top);
+    out.extend(top);
+    let submenu =
+        |out: &mut Vec<MenuItemView>, key: &str, label: String, children: Vec<MenuItemView>| {
+            if !children.is_empty() {
+                out.push(MenuItemView::new(key, label).submenu(children));
+            }
+        };
+    if !(organize.is_empty() && tools.is_empty() && view.is_empty() && more_delete.is_empty()) {
+        if !out.is_empty() {
+            out.push(MenuItemView::separator());
+        }
+        submenu(&mut out, "menu-organize", t("menu.organize"), organize);
+        submenu(&mut out, "menu-tools", t("menu.tools"), tools);
+        submenu(&mut out, "menu-view", t("menu.view_selection"), view);
+        submenu(&mut out, "menu-delete", t("menu.more_delete"), more_delete);
+    }
+    if let Some(properties) = properties {
+        if !out.is_empty() {
+            out.push(MenuItemView::separator());
+        }
+        out.push(properties);
+    }
+    out
+}
+
 /// The entries for the active pane's current selection and clipboard.
 /// With no selection this is the background menu (pane actions only);
 /// with a selection it is the element menu (selection actions first).
@@ -126,96 +231,98 @@ pub(crate) fn context_menu_model(s: &AppState) -> MenuView {
         return MenuView {
             title: None,
             open_submenu: None,
-            items: vec![
-                menu_entry(
-                    "paste",
-                    t("ops.paste"),
-                    Some("Ctrl+V"),
-                    true,
-                    false,
-                    false,
-                    MenuCmd::Paste,
-                ),
-                MenuItemView::separator(),
-                menu_entry(
-                    "new-folder",
-                    t("ops.new_folder"),
-                    Some("Ctrl+Shift+N"),
-                    true,
-                    false,
-                    false,
-                    MenuCmd::NewFolder,
-                ),
-                menu_entry(
-                    "new-file",
-                    t("ops.new_file"),
-                    Some("Ctrl+Alt+N"),
-                    true,
-                    false,
-                    false,
-                    MenuCmd::NewFile,
-                ),
-                MenuItemView::separator(),
-                menu_entry(
-                    "terminal",
-                    t("ops.open_terminal"),
-                    Some("F4"),
-                    true,
-                    false,
-                    false,
-                    MenuCmd::OpenTerminal,
-                ),
-                find_duplicates_entry(),
-                menu_entry(
-                    "disk-analyzer",
-                    t("easy.disk_analyzer"),
-                    None,
-                    true,
-                    false,
-                    false,
-                    MenuCmd::DiskAnalyzer,
-                ),
-                menu_entry(
-                    "refresh",
-                    t("nav.reload"),
-                    Some("F5"),
-                    true,
-                    false,
-                    false,
-                    MenuCmd::Refresh,
-                ),
-                menu_entry(
-                    "hidden",
-                    if s.show_hidden {
-                        t("view.hide_hidden")
-                    } else {
-                        t("view.show_hidden")
-                    },
-                    Some("Ctrl+H"),
-                    true,
-                    s.show_hidden,
-                    false,
-                    MenuCmd::ToggleHidden,
-                ),
-                menu_entry(
-                    "select-all",
-                    t("ops.select_all"),
-                    Some("Ctrl+A"),
-                    entries > 0,
-                    false,
-                    false,
-                    MenuCmd::SelectAll,
-                ),
-                MenuItemView::separator(),
-                properties_entry(),
-            ]
-            .into_iter()
-            .chain(
-                std::iter::once(MenuItemView::separator())
-                    .chain(super::dalil_medium::context_entries(s, 0, false))
-                    .chain(super::dalil_hard::context_entries(s, 0)),
-            )
-            .collect(),
+            items: compact_context_items(
+                vec![
+                    menu_entry(
+                        "paste",
+                        t("ops.paste"),
+                        Some("Ctrl+V"),
+                        true,
+                        false,
+                        false,
+                        MenuCmd::Paste,
+                    ),
+                    MenuItemView::separator(),
+                    menu_entry(
+                        "new-folder",
+                        t("ops.new_folder"),
+                        Some("Ctrl+Shift+N"),
+                        true,
+                        false,
+                        false,
+                        MenuCmd::NewFolder,
+                    ),
+                    menu_entry(
+                        "new-file",
+                        t("ops.new_file"),
+                        Some("Ctrl+Alt+N"),
+                        true,
+                        false,
+                        false,
+                        MenuCmd::NewFile,
+                    ),
+                    MenuItemView::separator(),
+                    menu_entry(
+                        "terminal",
+                        t("ops.open_terminal"),
+                        Some("F4"),
+                        true,
+                        false,
+                        false,
+                        MenuCmd::OpenTerminal,
+                    ),
+                    find_duplicates_entry(),
+                    menu_entry(
+                        "disk-analyzer",
+                        t("easy.disk_analyzer"),
+                        None,
+                        true,
+                        false,
+                        false,
+                        MenuCmd::DiskAnalyzer,
+                    ),
+                    menu_entry(
+                        "refresh",
+                        t("nav.reload"),
+                        Some("F5"),
+                        true,
+                        false,
+                        false,
+                        MenuCmd::Refresh,
+                    ),
+                    menu_entry(
+                        "hidden",
+                        if s.show_hidden {
+                            t("view.hide_hidden")
+                        } else {
+                            t("view.show_hidden")
+                        },
+                        Some("Ctrl+H"),
+                        true,
+                        s.show_hidden,
+                        false,
+                        MenuCmd::ToggleHidden,
+                    ),
+                    menu_entry(
+                        "select-all",
+                        t("ops.select_all"),
+                        Some("Ctrl+A"),
+                        entries > 0,
+                        false,
+                        false,
+                        MenuCmd::SelectAll,
+                    ),
+                    MenuItemView::separator(),
+                    properties_entry(),
+                ]
+                .into_iter()
+                .chain(
+                    std::iter::once(MenuItemView::separator())
+                        .chain(super::dalil_medium::context_entries(s, 0, false))
+                        .chain(super::dalil_hard::context_entries(s, 0)),
+                )
+                .collect(),
+            ),
         };
     }
     let single = selection == 1;
@@ -627,7 +734,7 @@ pub(crate) fn context_menu_model(s: &AppState) -> MenuView {
                 .map(|(name, hex)| {
                     menu_entry(
                         &format!("folder-color-{name}"),
-                        (*name).to_owned(),
+                        name.replace('-', " "),
                         None,
                         true,
                         false,
@@ -693,7 +800,7 @@ pub(crate) fn context_menu_model(s: &AppState) -> MenuView {
     items.extend(super::dalil_hard::context_entries(s, selection as usize));
     MenuView {
         title: None,
-        items,
+        items: compact_context_items(items),
         open_submenu: None,
     }
 }
@@ -1257,6 +1364,58 @@ pub(super) fn run_menu_cmd_on(
         MenuCmd::AddGtkBookmark => super::dalil_medium::toggle_gtk_bookmark(s, true),
         MenuCmd::RemoveGtkBookmark => super::dalil_medium::toggle_gtk_bookmark(s, false),
         MenuCmd::OpenContaining => super::dalil_medium::open_containing_folder(s),
+        MenuCmd::RemoveGtkBookmarkTarget => {
+            if let Some(path) = target {
+                super::dalil_medium::remove_gtk_bookmark_target(s, path);
+            }
+        }
+        MenuCmd::RenameGtkBookmark => {
+            if let Some(path) = target {
+                super::dalil_medium::open_rename_gtk_bookmark_dialog(s, path.to_path_buf(), tx);
+            }
+        }
+        MenuCmd::ResultOpen => {
+            if let Some(path) = target {
+                super::dalil_medium::open_result(s, path);
+            }
+        }
+        MenuCmd::ResultOpenContaining => {
+            if let Some(path) = target
+                && let Some(parent) = path.parent()
+            {
+                super::dalil_medium::exit(s);
+                s.navigate(parent.display().to_string());
+            }
+        }
+        MenuCmd::ResultCopy => {
+            if let Some(path) = target {
+                s.copy_targets(vec![path.to_path_buf()], false);
+            }
+        }
+        MenuCmd::ResultCut => {
+            if let Some(path) = target {
+                s.copy_targets(vec![path.to_path_buf()], true);
+            }
+        }
+        MenuCmd::ResultTrash => {
+            if let Some(path) = target {
+                let path = path.to_path_buf();
+                s.trash_targets(vec![path.clone()]);
+                super::dalil_medium::forget_result(s, &path);
+            }
+        }
+        MenuCmd::ResultDelete => {
+            if let Some(path) = target {
+                s.shell.overlays.confirm = Some(ConfirmDialog {
+                    title: t("delete.title"),
+                    message: i18n::plural("delete.message", 1),
+                    confirm: t("delete.confirm"),
+                    action: ConfirmCmd::DeleteSelection,
+                    targets: vec![path.to_path_buf()],
+                    arg: None,
+                });
+            }
+        }
         MenuCmd::ConnectServer => super::dalil_hard::open_connect(s),
         MenuCmd::EmbeddedTerminal => super::dalil_hard::toggle_console(s),
         MenuCmd::ToggleStar => super::dalil_easy::toggle_star_selection(s),
@@ -1518,6 +1677,12 @@ pub(super) fn commit_name_dialog(s: &mut AppState, tx: &mut Tx) {
         return;
     };
     let name = dialog.text.text.trim().to_owned();
+    if let NameKind::RenameGtkBookmark(path) = dialog.kind {
+        super::dalil_medium::rename_gtk_bookmark_label(s, &path, &name);
+        s.shell.overlays.name_dialog = None;
+        focus_file_view(s, tx);
+        return;
+    }
     if let NameKind::RenameSidebarAlias(path) = dialog.kind {
         super::sidebar_sections::set_alias(s, &path, (!name.is_empty()).then_some(name.as_str()));
         s.shell.overlays.name_dialog = None;
@@ -1585,7 +1750,8 @@ pub(super) fn commit_name_dialog(s: &mut AppState, tx: &mut Tx) {
         NameKind::NewSidebarSection
         | NameKind::RenameSidebarSection(_)
         | NameKind::AddTextTags
-        | NameKind::RenameSidebarAlias(_) => unreachable!(),
+        | NameKind::RenameSidebarAlias(_)
+        | NameKind::RenameGtkBookmark(_) => unreachable!(),
     }
     s.shell.overlays.name_dialog = None;
     focus_file_view(s, tx);
@@ -2355,4 +2521,109 @@ pub(crate) fn activate_pane(state: &mut AppState, id: u32) {
     }
     state.mark_session_dirty();
     state.sync_shell();
+}
+
+#[cfg(test)]
+mod compact_menu_tests {
+    use super::*;
+
+    fn item(key: &str) -> MenuItemView {
+        MenuItemView::new(key, key.to_owned())
+    }
+
+    #[test]
+    fn context_menu_top_level_stays_short() {
+        let flat: Vec<MenuItemView> = [
+            "open",
+            "open-tab",
+            "open-with",
+            "copy",
+            "cut",
+            "paste",
+            "copy-path",
+            "drawer-add",
+            "duplicate",
+            "create-symlink",
+            "rename",
+            "share",
+            "trash",
+            "throw-trash",
+            "delete",
+            "find-duplicates",
+            "sidebar-sections",
+            "change-icon",
+            "terminal",
+            "properties",
+            "select-all",
+            "deselect-all",
+            "hidden",
+            "refresh",
+            "clear-clipboard",
+            "toggle-star",
+            "add-text-tags",
+            "disk-analyzer",
+            "folder-color",
+            "folder-icon",
+            "preview",
+            "compress-zip",
+            "compress-targz",
+            "palette",
+        ]
+        .iter()
+        .map(|key| item(key))
+        .collect();
+        let compact = compact_context_items(flat);
+        let visible: Vec<&str> = compact
+            .iter()
+            .filter(|item| !item.separator)
+            .map(|item| item.key.as_str())
+            .collect();
+        assert!(
+            visible.len() <= 16,
+            "top level must stay short, got {visible:?}"
+        );
+        for basic in [
+            "open",
+            "cut",
+            "copy",
+            "paste",
+            "rename",
+            "trash",
+            "properties",
+        ] {
+            assert!(visible.contains(&basic), "{basic} stays visible");
+        }
+        // Nothing is lost: every secondary command is one submenu away.
+        let nested: Vec<&str> = compact
+            .iter()
+            .flat_map(|item| item.children.iter().map(|child| child.key.as_str()))
+            .collect();
+        for secondary in [
+            "folder-color",
+            "folder-icon",
+            "compress-zip",
+            "delete",
+            "select-all",
+            "disk-analyzer",
+            "copy-path",
+        ] {
+            assert!(nested.contains(&secondary), "{secondary} in a submenu");
+        }
+    }
+
+    #[test]
+    fn nested_submenu_back_steps_one_level() {
+        let menu = MenuView {
+            title: None,
+            open_submenu: Some("folder-color".into()),
+            items: vec![MenuItemView::new("menu-organize", "Organize").submenu(vec![
+                    MenuItemView::new("folder-color", "Folder color")
+                        .submenu(vec![item("folder-color-yaru-gray")]),
+                ])],
+        };
+        let shown = menu.displayed_items();
+        assert_eq!(shown[0].key, "__submenu-back");
+        assert_eq!(shown[0].arg.as_deref(), Some("menu-organize"));
+        assert_eq!(shown[1].key, "folder-color-yaru-gray");
+    }
 }

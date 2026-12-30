@@ -120,6 +120,10 @@ pub const ALL: &[Scene] = &[
     ("sidebar-icons-rounded", sidebar_icons_rounded),
     ("sidebar-icons-minimal", sidebar_icons_minimal),
     ("sidebar-icons-crescent", sidebar_icons_crescent),
+    ("sidebar-icons-rainbow", sidebar_icons_rainbow),
+    ("sidebar-icons-neon", sidebar_icons_neon),
+    ("media-categories", media_categories),
+    ("bookmark-menu", bookmark_menu),
     ("sidebar-rail", sidebar_rail),
     ("folder-icons-settings", folder_icons_settings),
     ("folder-crescent-on", folder_crescent_on),
@@ -1798,6 +1802,45 @@ fn sidebar_icons_crescent(state: &mut AppState) {
     sidebar_icons_with(
         state,
         dalil_core::config::sidebar::SidebarIconStyle::Crescent,
+    );
+}
+
+fn sidebar_icons_rainbow(state: &mut AppState) {
+    sidebar_icons_with(
+        state,
+        dalil_core::config::sidebar::SidebarIconStyle::Rainbow,
+    );
+}
+fn sidebar_icons_neon(state: &mut AppState) {
+    sidebar_icons_with(state, dalil_core::config::sidebar::SidebarIconStyle::Neon);
+}
+
+fn media_categories(state: &mut AppState) {
+    sidebar_icons_rainbow(state);
+    let root = fixture("files");
+    state.medium.view = Some(crate::views::shell::dalil_medium::MediumView::Media);
+    state.medium.category = dalil_core::medium::MediaCategory::Images;
+    state.medium.results = vec![
+        root.join("photo.jpg"),
+        root.join("wallpaper.png"),
+        root.join("screenshot.webp"),
+    ];
+    state.shell.sidebar.active = Some("medium:media:images".into());
+    for sec in &mut state.shell.sidebar.sections {
+        sec.collapsed = false;
+    }
+}
+
+fn bookmark_menu(state: &mut AppState) {
+    sidebar_icons_rainbow(state);
+    let root = fixture("files");
+    let mut tx = rune::Tx::default();
+    crate::views::shell::dalil_medium::open_place_bookmark_menu(
+        state,
+        root.join("Telegram"),
+        (300.0, 220.0),
+        "sidebar/place/telegram".into(),
+        &mut tx,
     );
 }
 

@@ -313,11 +313,34 @@ pub fn run_smart_query(
     starred: &Starred,
     limit: usize,
 ) -> Vec<PathBuf> {
+    run_smart_query_cancellable(
+        root,
+        query,
+        text_tags,
+        starred,
+        limit,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+}
+
+/// Cancellable smart-folder walk for worker threads: checks `cancel` per
+/// directory and never descends into build/cache trees.
+pub fn run_smart_query_cancellable(
+    root: &Path,
+    query: &SmartQuery,
+    text_tags: &TextTags,
+    starred: &Starred,
+    limit: usize,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Vec<PathBuf> {
     let now = SystemTime::now();
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     let mut visited = 0usize;
     while let Some(dir) = stack.pop() {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return Vec::new();
+        }
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
@@ -331,7 +354,15 @@ pub fn run_smart_query(
             let Ok(meta) = entry.metadata() else { continue };
             let is_dir = meta.is_dir();
             if is_dir && !meta.file_type().is_symlink() {
-                stack.push(path.clone());
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !name.starts_with('.')
+                    && !matches!(
+                        name.as_str(),
+                        "node_modules" | "target" | "__pycache__" | "snap"
+                    )
+                {
+                    stack.push(path.clone());
+                }
             }
             if query.matches(
                 &path,
@@ -473,8 +504,8 @@ pub fn analyze_disk(root: &Path, top: usize) -> DiskReport {
 /// Folder-color presets (name, hex). `None` in config = classic Dalil gold.
 pub const FOLDER_COLOR_PRESETS: &[(&str, &str)] = &[
     ("gold", "#F3B953"),
-    ("yaru-orange", "#E95420"),
     ("yaru-gray", "#AEA79F"),
+    ("yaru-orange", "#E95420"),
     ("ubuntu-purple", "#77216F"),
     ("aubergine", "#2C001E"),
     ("blue", "#89B4FA"),

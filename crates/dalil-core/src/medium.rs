@@ -2703,6 +2703,28 @@ pub fn remove_gtk_bookmark(home: &Path, target: &Path) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Rename a GTK bookmark's label in place (the shared Nautilus file, so
+/// the new name sticks across restarts and other file managers).
+pub fn rename_gtk_bookmark(home: &Path, target: &Path, label: &str) -> Result<bool, String> {
+    let label = label.trim();
+    if label.is_empty() {
+        return Ok(false);
+    }
+    let mut bookmarks = read_gtk_bookmarks(home);
+    let mut changed = false;
+    for (path, name) in &mut bookmarks {
+        if path == target && name != label {
+            *name = label.to_owned();
+            changed = true;
+        }
+    }
+    if !changed {
+        return Ok(false);
+    }
+    write_gtk_bookmarks(home, &bookmarks)?;
+    Ok(true)
+}
+
 /// Recent files from GTK `recently-used.xbel` (newest first), existing only.
 pub fn recent_files(home: &Path, limit: usize) -> Vec<PathBuf> {
     let xbel = home.join(".local/share/recently-used.xbel");
@@ -2740,6 +2762,132 @@ pub fn recent_files(home: &Path, limit: usize) -> Vec<PathBuf> {
         .filter(|path| path.is_file() && seen.insert(path.clone()))
         .take(limit)
         .collect()
+}
+
+/// A Media sub-category with its own fixed extension set.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MediaCategory {
+    #[default]
+    All,
+    Images,
+    Videos,
+    Audio,
+    Documents,
+    Archives,
+    Code,
+}
+
+impl MediaCategory {
+    pub const ALL: [Self; 7] = [
+        Self::All,
+        Self::Images,
+        Self::Videos,
+        Self::Audio,
+        Self::Documents,
+        Self::Archives,
+        Self::Code,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Images => "images",
+            Self::Videos => "videos",
+            Self::Audio => "audio",
+            Self::Documents => "documents",
+            Self::Archives => "archives",
+            Self::Code => "code",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.name() == name)
+    }
+
+    fn matches(self, ext: &str) -> bool {
+        const DOCS: &[&str] = &[
+            "pdf", "doc", "docx", "odt", "rtf", "txt", "md", "xls", "xlsx", "ods", "csv", "ppt",
+            "pptx", "odp", "epub", "tex",
+        ];
+        const ARCHIVES: &[&str] = &[
+            "zip", "tar", "gz", "bz2", "xz", "zst", "7z", "rar", "deb", "rpm", "iso", "appimage",
+            "snap", "tgz",
+        ];
+        match self {
+            Self::All => {
+                IMAGE_EXTS.contains(&ext) || VIDEO_EXTS.contains(&ext) || AUDIO_EXTS.contains(&ext)
+            }
+            Self::Images => IMAGE_EXTS.contains(&ext),
+            Self::Videos => VIDEO_EXTS.contains(&ext),
+            Self::Audio => AUDIO_EXTS.contains(&ext),
+            Self::Documents => DOCS.contains(&ext),
+            Self::Archives => ARCHIVES.contains(&ext),
+            Self::Code => CODE_EXTS.contains(&ext),
+        }
+    }
+}
+
+/// Directories a media scan never descends into: build output and caches
+/// would otherwise make the scan crawl the whole disk.
+const SCAN_SKIP_DIRS: &[&str] = &[
+    "node_modules",
+    "target",
+    ".cache",
+    ".git",
+    ".mozilla",
+    ".vscode",
+    "snap",
+    ".local",
+    "__pycache__",
+    ".cargo",
+    ".rustup",
+    "miniconda3",
+    "anaconda3",
+];
+
+/// Category scan for the Media view, newest first, bounded, and
+/// cancellable: `cancel` is checked per directory so leaving the view (or
+/// picking another category) stops the walk immediately. Runs on a worker
+/// thread; never call it on the UI thread over a big tree.
+pub fn scan_media_category(
+    root: &Path,
+    category: MediaCategory,
+    limit: usize,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Vec<PathBuf> {
+    use std::sync::atomic::Ordering;
+    let mut found: Vec<(SystemTime, PathBuf)> = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    let mut visited_dirs = 0usize;
+    while let Some(dir) = stack.pop() {
+        if cancel.load(Ordering::Relaxed) {
+            return Vec::new();
+        }
+        visited_dirs += 1;
+        if visited_dirs > 4000 {
+            break;
+        }
+        let Ok(read) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in read.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if path.is_dir() {
+                if !name.starts_with('.') && !SCAN_SKIP_DIRS.contains(&name.as_str()) {
+                    stack.push(path);
+                }
+            } else if category.matches(&extension_of(&path)) {
+                let modified = entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .unwrap_or(SystemTime::UNIX_EPOCH);
+                found.push((modified, path));
+            }
+        }
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.into_iter().take(limit).map(|(_, p)| p).collect()
 }
 
 /// Media view scan: images/videos/audio under `root`, newest first, bounded.
@@ -3283,6 +3431,31 @@ mod tests {
         std::fs::write(home.join("Videos/c.mp4"), "x").unwrap();
         let media = scan_media(&home, 50);
         assert_eq!(media.len(), 2);
+
+        // Renaming/removing a GTK bookmark persists in the shared file,
+        // so it does not reappear after restart (Telegram case).
+        assert!(add_gtk_bookmark(&home, &home.join("Downloads")).unwrap());
+        assert!(rename_gtk_bookmark(&home, &home.join("Downloads"), "Telegram Downloads").unwrap());
+        assert_eq!(read_gtk_bookmarks(&home)[0].1, "Telegram Downloads");
+        assert!(remove_gtk_bookmark(&home, &home.join("Downloads")).unwrap());
+        assert!(read_gtk_bookmarks(&home).is_empty());
+
+        // Media categories filter by type and honor cancellation.
+        std::fs::write(home.join("Documents/report.pdf"), "x").unwrap();
+        std::fs::write(home.join("Music/song.mp3"), "x").unwrap();
+        std::fs::create_dir_all(home.join("node_modules/pkg")).unwrap();
+        std::fs::write(home.join("node_modules/pkg/hidden.png"), "x").unwrap();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let images = scan_media_category(&home, MediaCategory::Images, 50, &cancel);
+        assert_eq!(images, vec![home.join("Pictures/a.jpg")]);
+        let videos = scan_media_category(&home, MediaCategory::Videos, 50, &cancel);
+        assert_eq!(videos, vec![home.join("Videos/c.mp4")]);
+        let docs = scan_media_category(&home, MediaCategory::Documents, 50, &cancel);
+        assert!(docs.contains(&home.join("Documents/report.pdf")));
+        let audio = scan_media_category(&home, MediaCategory::Audio, 50, &cancel);
+        assert_eq!(audio, vec![home.join("Music/song.mp3")]);
+        let cancelled = std::sync::atomic::AtomicBool::new(true);
+        assert!(scan_media_category(&home, MediaCategory::All, 50, &cancelled).is_empty());
 
         // Palette ranking + type-ahead.
         let labels = vec![

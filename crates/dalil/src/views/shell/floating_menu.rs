@@ -148,8 +148,9 @@ fn popup_tree(
         if !item.children.is_empty() || item.key == "__submenu-back" {
             // Submenu navigation stays inside the popup: hover or press
             // swaps the list, nothing is emitted or dismissed.
-            let key = if item.children.is_empty() {
-                None
+            let key = if item.key == "__submenu-back" {
+                // Step back one level (arg = parent submenu, empty = top).
+                item.arg.clone().filter(|arg| !arg.is_empty())
             } else {
                 Some(item.key.clone())
             };

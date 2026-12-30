@@ -24,7 +24,7 @@ use dalil_core::medium::{
 use rune::{El, ScrollSpec, Tx, col, el, row};
 use rune_kit::ScrollBar as _;
 
-use super::{MenuCmd, MenuItemView};
+use super::{MenuCmd, MenuItemView, MenuView, NameDialog, NameKind};
 use crate::i18n::{self, t, t_args};
 use crate::state::AppState;
 use crate::theme::{
@@ -90,6 +90,14 @@ pub struct MediumUi {
     pub overlay: Option<Overlay>,
     pub view: Option<MediumView>,
     pub results: Vec<PathBuf>,
+    /// Active Media sub-category (Images/Videos/…).
+    pub category: medium::MediaCategory,
+    /// A background scan is running; the view shows a loading row.
+    pub loading: bool,
+    /// Cancels the running scan (leaving the view / switching category).
+    scan_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    scan_rx: Option<Receiver<(u64, Vec<PathBuf>)>>,
+    scan_generation: u64,
     pub share: Option<ShareServer>,
     pub git: Option<GitInfo>,
     git_dir: Option<PathBuf>,
@@ -106,7 +114,11 @@ impl MediumUi {
     pub fn active_sidebar_row_id(&self) -> Option<String> {
         match self.view {
             Some(MediumView::RecentFiles) => Some(ROW_RECENT_FILES.into()),
-            Some(MediumView::Media) => Some(ROW_MEDIA.into()),
+            Some(MediumView::Media) => Some(if self.category == medium::MediaCategory::All {
+                ROW_MEDIA.into()
+            } else {
+                format!("{ROW_MEDIA}:{}", self.category.name())
+            }),
             None => None,
         }
     }
@@ -666,6 +678,22 @@ pub fn rebuild_places(s: &mut AppState) {
         glyph: SidebarGlyph::Star,
         ..SidebarRowView::default()
     });
+    // Media sub-categories, each with its own fixed luminous icon/color.
+    for (category, glyph) in [
+        (medium::MediaCategory::Images, SidebarGlyph::Images),
+        (medium::MediaCategory::Videos, SidebarGlyph::Videos),
+        (medium::MediaCategory::Audio, SidebarGlyph::Audio),
+        (medium::MediaCategory::Documents, SidebarGlyph::Documents),
+        (medium::MediaCategory::Archives, SidebarGlyph::Archives),
+        (medium::MediaCategory::Code, SidebarGlyph::Code),
+    ] {
+        rows.push(SidebarRowView {
+            id: format!("{ROW_MEDIA}:{}", category.name()),
+            label: format!("    {}", t(&format!("medium.cat.{}", category.name()))),
+            glyph,
+            ..SidebarRowView::default()
+        });
+    }
     for (path, label) in medium::read_gtk_bookmarks(&home) {
         if rows.iter().any(|row| row.id == path.display().to_string()) {
             continue;
@@ -707,7 +735,65 @@ pub fn rebuild_places(s: &mut AppState) {
 }
 
 pub fn is_medium_row(row_id: &str) -> bool {
-    row_id == ROW_RECENT_FILES || row_id == ROW_MEDIA
+    row_id == ROW_RECENT_FILES || row_id == ROW_MEDIA || row_id.starts_with("medium:media:")
+}
+
+/// Stop any running Media/Recent scan.
+pub fn cancel_scan(s: &mut AppState) {
+    if let Some(cancel) = s.medium.scan_cancel.take() {
+        cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    s.medium.scan_rx = None;
+    s.medium.loading = false;
+}
+
+/// Start a background scan for `view`/`category`. The UI thread never
+/// walks the disk: results arrive through `poll`, and switching category
+/// or leaving cancels the previous walk.
+fn start_scan(s: &mut AppState, view: MediumView, category: medium::MediaCategory) {
+    cancel_scan(s);
+    s.medium.view = Some(view);
+    s.medium.category = category;
+    s.medium.results.clear();
+    s.medium.loading = true;
+    s.medium.scan_generation += 1;
+    let generation = s.medium.scan_generation;
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    s.medium.scan_cancel = Some(cancel.clone());
+    let (tx, rx) = channel();
+    s.medium.scan_rx = Some(rx);
+    let home = home(s);
+    let root = current_dir(s);
+    let recents: Vec<PathBuf> = s.tags.recents.paths().to_vec();
+    let wake = s.wake.clone();
+    std::thread::spawn(move || {
+        let results = match view {
+            MediumView::RecentFiles => {
+                let mut results = medium::recent_files(&home, 200);
+                for folder in recents {
+                    if !results.contains(&folder) {
+                        results.push(folder);
+                    }
+                }
+                results
+            }
+            MediumView::Media => {
+                // Current folder first; fall back to home when it has none.
+                let mut results = medium::scan_media_category(&root, category, 500, &cancel);
+                if results.is_empty()
+                    && root != home
+                    && !cancel.load(std::sync::atomic::Ordering::Relaxed)
+                {
+                    results = medium::scan_media_category(&home, category, 500, &cancel);
+                }
+                results
+            }
+        };
+        let _ = tx.send((generation, results));
+        if let Some(waker) = &wake {
+            waker();
+        }
+    });
 }
 
 pub fn activate_row(s: &mut AppState, row_id: &str) {
@@ -716,36 +802,184 @@ pub fn activate_row(s: &mut AppState, row_id: &str) {
     super::dalil_easy::exit(s);
     #[cfg(any(windows, target_os = "linux"))]
     super::trash::exit(s);
-    let home = home(s);
-    match row_id {
-        ROW_RECENT_FILES => {
-            s.medium.view = Some(MediumView::RecentFiles);
-            // Recent Files + Recent Folders together (Lunar E14).
-            let mut results = medium::recent_files(&home, 200);
-            for folder in s.tags.recents.paths() {
-                if !results.contains(folder) {
-                    results.push(folder.clone());
-                }
-            }
-            s.medium.results = results;
-        }
-        ROW_MEDIA => {
-            s.medium.view = Some(MediumView::Media);
-            let root = current_dir(s);
-            s.medium.results = medium::scan_media(&root, 500);
-            if s.medium.results.is_empty() {
-                s.medium.results = medium::scan_media(&home, 500);
-            }
-        }
-        _ => return,
+    if row_id == ROW_RECENT_FILES {
+        start_scan(s, MediumView::RecentFiles, medium::MediaCategory::All);
+    } else if row_id == ROW_MEDIA {
+        start_scan(s, MediumView::Media, medium::MediaCategory::All);
+    } else if let Some(name) = row_id.strip_prefix("medium:media:") {
+        let category = medium::MediaCategory::from_name(name).unwrap_or_default();
+        start_scan(s, MediumView::Media, category);
+    } else {
+        return;
     }
     s.shell.sidebar.active = Some(row_id.to_owned());
     s.sync_shell();
 }
 
 pub fn exit(s: &mut AppState) {
+    cancel_scan(s);
     if s.medium.view.take().is_some() {
         s.medium.results.clear();
+    }
+}
+
+/// Open a Media/search result: folders navigate, files launch.
+pub fn open_result(s: &mut AppState, path: &Path) {
+    if path.is_dir() {
+        exit(s);
+        s.navigate(path.display().to_string());
+    } else {
+        s.open_external(path);
+    }
+}
+
+/// Drop a result row after it was trashed from its menu.
+pub fn forget_result(s: &mut AppState, path: &Path) {
+    s.medium.results.retain(|p| p != path);
+}
+
+/// Full right-click menu for a Media/Recent/search/smart-folder result.
+pub fn open_result_menu(
+    s: &mut AppState,
+    path: PathBuf,
+    point: (f32, f32),
+    trigger: String,
+    tx: &mut Tx,
+) {
+    let item = |key: &str, label: String, cmd: MenuCmd| {
+        MenuItemView::new(key, label)
+            .action(cmd)
+            .target(path.clone())
+    };
+    let mut items = vec![
+        item("result-open", t("ops.open"), MenuCmd::ResultOpen),
+        item(
+            "result-open-containing",
+            t("ops.open_containing"),
+            MenuCmd::ResultOpenContaining,
+        ),
+        MenuItemView::separator(),
+        item("result-copy", t("ops.copy"), MenuCmd::ResultCopy),
+        item("result-cut", t("ops.cut"), MenuCmd::ResultCut),
+        item(
+            "result-copy-path",
+            t("ops.copy_path"),
+            MenuCmd::CopyTargetPath,
+        ),
+        MenuItemView::separator(),
+        item("result-trash", t("ops.trash"), MenuCmd::ResultTrash),
+    ];
+    let mut delete = item("result-delete", t("ops.delete"), MenuCmd::ResultDelete);
+    delete.danger = true;
+    items.push(delete);
+    items.push(MenuItemView::separator());
+    items.push(item(
+        "result-properties",
+        t("ops.properties"),
+        MenuCmd::Properties,
+    ));
+    tx.focus_when_shown("menu/result-open", true);
+    s.shell.overlays.open_menu(
+        MenuView {
+            title: None,
+            items,
+            open_submenu: None,
+        },
+        Some(point),
+        Some(trigger),
+    );
+}
+
+/// Right-click menu for a GTK bookmark row in Places (e.g. Telegram,
+/// imported from the shared GTK bookmarks file Nautilus uses).
+pub fn open_place_bookmark_menu(
+    s: &mut AppState,
+    path: PathBuf,
+    point: (f32, f32),
+    trigger: String,
+    tx: &mut Tx,
+) {
+    let item = |key: &str, label: String, cmd: MenuCmd| {
+        MenuItemView::new(key, label)
+            .action(cmd)
+            .target(path.clone())
+    };
+    let mut remove = item(
+        "remove-bookmark",
+        t("sidebar.remove_from_sidebar"),
+        MenuCmd::RemoveGtkBookmarkTarget,
+    );
+    remove.danger = true;
+    let items = vec![
+        item("open", t("ops.open"), MenuCmd::OpenTarget),
+        item(
+            "open-tab",
+            t("ops.open_new_tab"),
+            MenuCmd::OpenTargetInNewTab,
+        ),
+        MenuItemView::separator(),
+        item(
+            "rename-bookmark",
+            t("sidebar.rename_bookmark"),
+            MenuCmd::RenameGtkBookmark,
+        ),
+        remove,
+        MenuItemView::separator(),
+        item("properties", t("ops.properties"), MenuCmd::Properties),
+    ];
+    tx.focus_when_shown("menu/open", true);
+    s.shell.overlays.open_menu(
+        MenuView {
+            title: None,
+            items,
+            open_submenu: None,
+        },
+        Some(point),
+        Some(trigger),
+    );
+}
+
+/// Remove a GTK bookmark: edits the shared bookmarks file, so it stays
+/// removed after restart (and in Nautilus).
+pub fn remove_gtk_bookmark_target(s: &mut AppState, path: &Path) {
+    let home = home(s);
+    match medium::remove_gtk_bookmark(&home, path) {
+        Ok(_) => {
+            rebuild_places(s);
+            s.push_toast(ToastLevel::Success, t("sidebar.remove_from_sidebar"));
+        }
+        Err(error) => report(s, &t("medium.places"), Err(error)),
+    }
+}
+
+pub fn open_rename_gtk_bookmark_dialog(s: &mut AppState, path: PathBuf, tx: &mut Tx) {
+    let home = home(s);
+    let current = medium::read_gtk_bookmarks(&home)
+        .into_iter()
+        .find(|(p, _)| p == &path)
+        .map(|(_, label)| label)
+        .unwrap_or_else(|| {
+            path.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        });
+    let len = current.len();
+    let mut edit = rune::TextEdit::new(current);
+    edit.set_selection(0, len);
+    s.shell.overlays.name_dialog = Some(NameDialog {
+        kind: NameKind::RenameGtkBookmark(path),
+        text: edit,
+        icon: None,
+        color: None,
+    });
+    tx.focus_when_shown("name-dialog/field", true);
+}
+
+pub fn rename_gtk_bookmark_label(s: &mut AppState, path: &Path, label: &str) {
+    let home = home(s);
+    match medium::rename_gtk_bookmark(&home, path, label) {
+        Ok(_) => rebuild_places(s),
+        Err(error) => report(s, &t("medium.places"), Err(error)),
     }
 }
 
@@ -1160,6 +1394,18 @@ fn drawer_entry(path: &Path) -> dalil_core::FileEntry {
 
 pub fn poll(s: &mut AppState) -> bool {
     let mut changed = false;
+    // Background Media/Recent scan results.
+    if let Some(rx) = &s.medium.scan_rx
+        && let Ok((generation, results)) = rx.try_recv()
+    {
+        if generation == s.medium.scan_generation {
+            s.medium.results = results;
+            s.medium.loading = false;
+            s.medium.scan_rx = None;
+            s.medium.scan_cancel = None;
+            changed = true;
+        }
+    }
     // Job results.
     let mut results = Vec::new();
     if let Some(rx) = &s.medium.job_rx {
@@ -1347,6 +1593,18 @@ fn path_row(s: &AppState, path: &Path, p: &theme::Palette) -> El {
                 s.open_external(&target);
             }
         })
+        .on_secondary_press({
+            let target = path.to_path_buf();
+            move |s: &mut AppState, press, tx: &mut Tx| {
+                open_result_menu(
+                    s,
+                    target.clone(),
+                    (press.x, press.y),
+                    format!("medium/item/{}", target.display()),
+                    tx,
+                );
+            }
+        })
         .child(glyph(icon, 16.0, p.text_secondary.ink()))
         .child(
             col()
@@ -1423,7 +1681,91 @@ pub(super) fn view(s: &AppState, appearance: theme::Appearance) -> El {
             clear_recent_folders,
         ));
     }
-    let body: El = if s.medium.results.is_empty() {
+    if s.medium.loading {
+        header = header
+            .child(txt(t("medium.loading"), TYPE_MICRO, p.accent.ink()))
+            .child(action_button(
+                "medium/cancel-scan",
+                t("medium.cancel"),
+                &p,
+                false,
+                cancel_scan,
+            ));
+    }
+    // Media category chips: each with its fixed luminous color.
+    let chips: Option<El> = if active == MediumView::Media {
+        let mut strip = row()
+            .key("medium/categories")
+            .w_full()
+            .px(20.0)
+            .pb(10.0)
+            .gap(6.0)
+            .center_y();
+        for category in medium::MediaCategory::ALL {
+            let selected = s.medium.category == category;
+            let glyph_kind = match category {
+                medium::MediaCategory::All => SidebarGlyph::Star,
+                medium::MediaCategory::Images => SidebarGlyph::Images,
+                medium::MediaCategory::Videos => SidebarGlyph::Videos,
+                medium::MediaCategory::Audio => SidebarGlyph::Audio,
+                medium::MediaCategory::Documents => SidebarGlyph::Documents,
+                medium::MediaCategory::Archives => SidebarGlyph::Archives,
+                medium::MediaCategory::Code => SidebarGlyph::Code,
+            };
+            let color = crate::views::sidebar::glyph_color(glyph_kind);
+            strip = strip.child(
+                row()
+                    .key(format!("medium/cat/{}", category.name()))
+                    .px(10.0)
+                    .py(6.0)
+                    .gap(6.0)
+                    .center_y()
+                    .radius(theme::RADIUS_MD)
+                    .fill(if selected {
+                        color.with_alpha(56).ink()
+                    } else {
+                        p.surface_overlay.ink()
+                    })
+                    .border(
+                        1.0,
+                        if selected {
+                            color.ink()
+                        } else {
+                            p.border.ink()
+                        },
+                    )
+                    .focusable(true)
+                    .role("button")
+                    .label(t(&format!("medium.cat.{}", category.name())))
+                    .on_press(move |s: &mut AppState, _: &mut Tx| {
+                        start_scan(s, MediumView::Media, category);
+                    })
+                    .child(glyph(glyph_kind.icon(), 14.0, color.ink()))
+                    .child(txt(
+                        t(&format!("medium.cat.{}", category.name())),
+                        TYPE_SMALL,
+                        p.text_primary.ink(),
+                    )),
+            );
+        }
+        Some(strip)
+    } else {
+        None
+    };
+    let body: El = if s.medium.loading && s.medium.results.is_empty() {
+        col()
+            .key("medium/loading")
+            .w_full()
+            .grow(1.0)
+            .center()
+            .gap(8.0)
+            .child(glyph(&icons::SEARCH, 28.0, p.accent.ink()))
+            .child(txt(
+                t("medium.loading"),
+                TYPE_BODY_MEDIUM,
+                p.text_primary.ink(),
+            ))
+    } else if s.medium.results.is_empty() {
         col()
             .key("medium/empty")
             .w_full()
@@ -1455,6 +1797,7 @@ pub(super) fn view(s: &AppState, appearance: theme::Appearance) -> El {
         .min_h(0.0)
         .fill(theme::window_fill(p.bg).ink())
         .child(header)
+        .children(chips)
         .child(super::super::hairline(p.border_subtle.ink()))
         .child(body)
 }

@@ -130,12 +130,42 @@ pub enum SidebarIconStyle {
     Minimal,
     /// Folder rows carry the Dalil crescent.
     Crescent,
+    /// Luminous neon chip (cyan glow).
+    Neon,
+    /// Luminous aurora chip (green/teal glow).
+    Aurora,
+    /// Luminous sunset chip (orange/pink glow).
+    Sunset,
+    /// Luminous ocean chip (blue glow).
+    Ocean,
+    /// Luminous candy chip (pink glow).
+    Candy,
+    /// Luminous gold chip (Dalil gold glow).
+    GoldGlow,
+    /// Luminous violet chip.
+    VioletGlow,
+    /// Luminous emerald chip.
+    EmeraldGlow,
+    /// Luminous ruby chip (red glow).
+    RubyGlow,
+    /// Luminous rainbow: each row kind gets its own fixed bright color.
+    Rainbow,
 }
 
 impl SidebarIconStyle {
     /// Every style, in picker order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 17] = [
         Self::Classic,
+        Self::Rainbow,
+        Self::Neon,
+        Self::Aurora,
+        Self::Sunset,
+        Self::Ocean,
+        Self::Candy,
+        Self::GoldGlow,
+        Self::VioletGlow,
+        Self::EmeraldGlow,
+        Self::RubyGlow,
         Self::Symbols,
         Self::Outline,
         Self::Filled,
@@ -159,6 +189,16 @@ impl SidebarIconStyle {
             Self::Rounded => "rounded",
             Self::Minimal => "minimal",
             Self::Crescent => "crescent",
+            Self::Neon => "neon",
+            Self::Aurora => "aurora",
+            Self::Sunset => "sunset",
+            Self::Ocean => "ocean",
+            Self::Candy => "candy",
+            Self::GoldGlow => "gold_glow",
+            Self::VioletGlow => "violet_glow",
+            Self::EmeraldGlow => "emerald_glow",
+            Self::RubyGlow => "ruby_glow",
+            Self::Rainbow => "rainbow",
         }
     }
 

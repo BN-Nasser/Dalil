@@ -2501,9 +2501,26 @@ impl AppState {
         self.run_op(selection_request(kind, sources, directory)?)
     }
 
+    /// Copy/cut explicit targets (Media/search result menus, where the
+    /// pane selection is not the target).
+    pub fn copy_targets(&mut self, sources: Vec<PathBuf>, cut: bool) -> usize {
+        if sources.is_empty() {
+            return 0;
+        }
+        self.clear_clipboard();
+        self.clipboard = ClipboardState { sources, cut };
+        self.shell.status.clipboard = self.clipboard.len() as u32;
+        self.clipboard.len()
+    }
+
+    /// Move explicit targets to the trash (result menus).
+    pub fn trash_targets(&mut self, sources: Vec<PathBuf>) -> Option<u64> {
+        let directory = self.workspace.active_pane()?.nav.current.clone();
+        self.run_op(selection_request(OpKind::Trash, sources, directory)?)
+    }
+
     pub fn delete_targets(&mut self, sources: Vec<PathBuf>) -> Option<u64> {
-        if self.selection_in_order() != sources {
-            self.push_toast(ToastLevel::Warning, t("ops.selection_changed"));
+        if sources.is_empty() {
             return None;
         }
         let directory = self.workspace.active_pane()?.nav.current.clone();

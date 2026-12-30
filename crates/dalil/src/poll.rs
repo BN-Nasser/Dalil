@@ -74,6 +74,7 @@ pub fn poll(state: &mut AppState, _now: f64, tx: &mut Tx) -> bool {
     changed |= crate::files_drag::poll(state, tx);
     changed |= crate::drawer::poll(state, tx);
     changed |= crate::views::shell::dalil_medium::poll(state);
+    changed |= crate::views::shell::dalil_easy::poll(state);
     changed |= crate::views::shell::dalil_hard::poll(state, tx);
     changed |= crate::folder_highlights::poll(state, tx);
     #[cfg(target_os = "linux")]

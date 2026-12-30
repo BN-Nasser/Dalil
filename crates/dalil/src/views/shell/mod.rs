@@ -255,6 +255,23 @@ pub enum MenuCmd {
     /// Reload the trash listing.
     TrashReload,
     /// Sort the active pane by the given key, preserving direction.
+    /// Remove the GTK bookmark at `target` from the sidebar (persisted in
+    /// the shared GTK bookmarks file, so it does not come back).
+    RemoveGtkBookmarkTarget,
+    /// Rename the GTK bookmark label at `target`.
+    RenameGtkBookmark,
+    /// Open a Media/search/smart-folder result at `target`.
+    ResultOpen,
+    /// Open the containing folder of the result at `target`.
+    ResultOpenContaining,
+    /// Copy the result at `target` to the clipboard.
+    ResultCopy,
+    /// Cut the result at `target` to the clipboard.
+    ResultCut,
+    /// Move the result at `target` to the trash.
+    ResultTrash,
+    /// Permanently delete the result at `target` (asks first).
+    ResultDelete,
     SortBy(dalil_core::SortBy),
     ToggleCalculateFolderSizes,
     /// Change the active pane's sort direction, preserving the key.
@@ -308,23 +325,40 @@ impl MenuView {
         self.displayed_items().iter().any(|item| item.checked)
     }
 
-    /// The parent row whose submenu is open, if any.
-    pub(super) fn open_parent(&self) -> Option<&MenuItemView> {
+    /// The parent row whose submenu is open, if any. Submenus may nest
+    /// (e.g. Organize ▸ Folder color), so the search is recursive; the
+    /// second value is the key of the submenu containing that parent,
+    /// which is where the back row returns to.
+    pub(super) fn open_parent(&self) -> Option<(&MenuItemView, Option<String>)> {
         let key = self.open_submenu.as_deref()?;
-        self.items
-            .iter()
-            .find(|item| item.key == key && !item.children.is_empty())
+        fn find<'a>(
+            items: &'a [MenuItemView],
+            key: &str,
+            parent: Option<&str>,
+        ) -> Option<(&'a MenuItemView, Option<String>)> {
+            for item in items {
+                if item.key == key && !item.children.is_empty() {
+                    return Some((item, parent.map(str::to_owned)));
+                }
+                if let Some(found) = find(&item.children, key, Some(&item.key)) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        find(&self.items, key, None)
     }
 
     /// Rows currently shown: the open submenu's children (with a back row
-    /// first), or the top-level items.
+    /// first), or the top-level items. The back row's `arg` is the submenu
+    /// key to return to (empty = top level).
     pub(super) fn displayed_items(&self) -> Vec<MenuItemView> {
         match self.open_parent() {
-            Some(parent) => {
-                let mut rows = vec![MenuItemView::new(
-                    "__submenu-back",
-                    format!("\u{2039} {}", parent.label),
-                )];
+            Some((parent, back_to)) => {
+                let mut rows = vec![
+                    MenuItemView::new("__submenu-back", format!("\u{2039} {}", parent.label))
+                        .arg(back_to.unwrap_or_default()),
+                ];
                 rows.extend(parent.children.iter().cloned());
                 rows
             }
@@ -420,6 +454,8 @@ pub enum NameKind {
     RenameSidebarSection(String),
     /// Set or clear the custom display alias for a pinned sidebar folder.
     RenameSidebarAlias(PathBuf),
+    /// Rename the GTK bookmark label for this path.
+    RenameGtkBookmark(PathBuf),
     /// Add free-text tags to the current selection.
     AddTextTags,
 }
@@ -475,6 +511,7 @@ impl NameDialog {
             NameKind::NewSidebarSection => t("sidebar.new_section"),
             NameKind::RenameSidebarSection(_) => t("sidebar.edit_section"),
             NameKind::RenameSidebarAlias(_) => t("sidebar.rename_alias_title"),
+            NameKind::RenameGtkBookmark(_) => t("sidebar.rename_bookmark"),
             NameKind::AddTextTags => t("easy.add_text_tags"),
         }
     }
@@ -1258,14 +1295,25 @@ mod tests {
             files.change_directory(root.clone(), vec![folder]);
             files.files_mut().selection.select_only(&dir);
             let menu = keys::context_menu_model(&state);
+            // Folder color/icon live inside the compact Organize submenu.
+            let organize = menu
+                .items
+                .iter()
+                .find(|i| i.key == "menu-organize")
+                .expect("organize submenu present");
             for parent in ["folder-color", "folder-icon"] {
-                let item = menu
-                    .items
+                let item = organize
+                    .children
                     .iter()
                     .find(|i| i.key == parent)
                     .unwrap_or_else(|| panic!("{parent} submenu present"));
                 assert!(item.children.len() > 5, "{parent} holds its choices");
             }
+            assert!(
+                menu.items.len() <= 17,
+                "top level stays short: {} rows",
+                menu.items.len()
+            );
             assert!(
                 !menu.items.iter().any(
                     |i| i.key.starts_with("folder-color-") || i.key.starts_with("folder-icon-")
@@ -1276,6 +1324,11 @@ mod tests {
             menu.open_submenu = Some("folder-color".into());
             let shown = menu.displayed_items();
             assert_eq!(shown[0].key, "__submenu-back");
+            assert_eq!(
+                shown[0].arg.as_deref(),
+                Some("menu-organize"),
+                "back returns to Organize, not the top level"
+            );
             assert!(shown.len() > 2);
         });
     }
@@ -2308,11 +2361,17 @@ mod tests {
                 ("move-other-pane", "Shift+F6"),
                 ("create-symlink", ""),
             ] {
-                let item = menu
-                    .items
-                    .iter()
-                    .find(|item| item.key == key)
-                    .unwrap_or_else(|| panic!("menu entry {key} exists"));
+                fn find<'a>(items: &'a [MenuItemView], key: &str) -> Option<&'a MenuItemView> {
+                    items.iter().find_map(|item| {
+                        if item.key == key {
+                            Some(item)
+                        } else {
+                            find(&item.children, key)
+                        }
+                    })
+                }
+                let item =
+                    find(&menu.items, key).unwrap_or_else(|| panic!("menu entry {key} exists"));
                 assert!(item.enabled, "{key} is enabled with a second pane");
                 if !shortcut.is_empty() {
                     assert_eq!(item.shortcut.as_deref(), Some(shortcut));
@@ -2447,11 +2506,16 @@ mod tests {
             state.files.insert(pane, files);
 
             let menu = keys::context_menu_model(&state);
-            let item = menu
-                .items
-                .iter()
-                .find(|item| item.key == "open-new-tabs")
-                .expect("open-new-tabs entry exists");
+            fn find<'a>(items: &'a [MenuItemView], key: &str) -> Option<&'a MenuItemView> {
+                items.iter().find_map(|item| {
+                    if item.key == key {
+                        Some(item)
+                    } else {
+                        find(&item.children, key)
+                    }
+                })
+            }
+            let item = find(&menu.items, "open-new-tabs").expect("open-new-tabs entry exists");
             assert!(item.enabled, "two selected folders enable the entry");
 
             let mut rt = runtime_with(state);
@@ -3023,24 +3087,26 @@ mod tests {
             assert_eq!(
                 menu_keys(&menu),
                 [
+                    "new-folder",
+                    "",
                     "paste",
                     "",
-                    "new-folder",
+                    "menu-organize",
                     "new-file",
-                    "",
+                    "menu-tools",
                     "terminal",
                     "find-duplicates",
                     "disk-analyzer",
+                    "share-lan",
+                    "palette",
+                    "connect-server",
+                    "embedded-terminal",
+                    "menu-view",
                     "refresh",
                     "hidden",
                     "select-all",
                     "",
-                    "properties",
-                    "",
-                    "share-lan",
-                    "palette",
-                    "connect-server",
-                    "embedded-terminal"
+                    "properties"
                 ]
             );
             assert!(menu_item(&menu, "paste").enabled);

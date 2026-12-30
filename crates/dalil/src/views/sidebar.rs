@@ -36,6 +36,18 @@ pub enum SidebarGlyph {
     Cloud,
     /// Connect to Server / saved servers (phase B3).
     Globe,
+    /// Media category: images.
+    Images,
+    /// Media category: videos.
+    Videos,
+    /// Media category: audio.
+    Audio,
+    /// Media category: documents.
+    Documents,
+    /// Media category: archives.
+    Archives,
+    /// Media category: code.
+    Code,
 }
 
 impl SidebarGlyph {
@@ -52,6 +64,12 @@ impl SidebarGlyph {
             Self::Tag => &icons::TAG,
             Self::Cloud => &icons::CLOUD,
             Self::Globe => &icons::GLOBE,
+            Self::Images => &icons::PHOTO,
+            Self::Videos => &icons::VIDEO,
+            Self::Audio => &icons::MUSIC,
+            Self::Documents => &icons::DOCUMENT,
+            Self::Archives => &icons::ARCHIVE,
+            Self::Code => &icons::CODE,
         }
     }
 }
@@ -80,13 +98,67 @@ impl SidebarGlyph {
             Self::Tag => "\u{25c6}",
             Self::Cloud => "\u{2601}",
             Self::Globe => "\u{25cd}",
+            Self::Images => "\u{25a3}",
+            Self::Videos => "\u{25b6}",
+            Self::Audio => "\u{266b}",
+            Self::Documents => "\u{2261}",
+            Self::Archives => "\u{25a4}",
+            Self::Code => "\u{003c}\u{002f}\u{003e}",
         }
+    }
+}
+
+/// Fixed bright color per row kind, so categories and bookmarks are
+/// tellable apart at a glance in the luminous styles.
+pub(crate) fn glyph_color(glyph: SidebarGlyph) -> theme::Color {
+    theme::Color::from_hex(match glyph {
+        SidebarGlyph::Folder => "#F3B953",
+        SidebarGlyph::Drive => "#74C7EC",
+        SidebarGlyph::Clean => "#94E2D5",
+        SidebarGlyph::Trash => "#F38BA8",
+        SidebarGlyph::Bookmark => "#E95420",
+        SidebarGlyph::BookmarkCollection => "#FF9E64",
+        SidebarGlyph::Star => "#FFD75F",
+        SidebarGlyph::Search => "#89B4FA",
+        SidebarGlyph::Tag => "#CBA6F7",
+        SidebarGlyph::Cloud => "#7DCFFF",
+        SidebarGlyph::Globe => "#9ECE6A",
+        SidebarGlyph::Images => "#BB9AF7",
+        SidebarGlyph::Videos => "#F7768E",
+        SidebarGlyph::Audio => "#9ECE6A",
+        SidebarGlyph::Documents => "#7AA2F7",
+        SidebarGlyph::Archives => "#E0AF68",
+        SidebarGlyph::Code => "#73DACA",
+    })
+}
+
+/// (chip background, glyph) for a luminous style; Rainbow colors by kind.
+fn luminous_colors(
+    style: SidebarIconStyle,
+    glyph: SidebarGlyph,
+) -> Option<(theme::Color, theme::Color)> {
+    let pair = |bg: &str, fg: &str| Some((theme::Color::from_hex(bg), theme::Color::from_hex(fg)));
+    match style {
+        SidebarIconStyle::Neon => pair("#0B2B33", "#22D3EE"),
+        SidebarIconStyle::Aurora => pair("#0B2E24", "#34D399"),
+        SidebarIconStyle::Sunset => pair("#33160B", "#FB923C"),
+        SidebarIconStyle::Ocean => pair("#0B1E3A", "#60A5FA"),
+        SidebarIconStyle::Candy => pair("#330B24", "#F472B6"),
+        SidebarIconStyle::GoldGlow => pair("#2E2107", "#F3B953"),
+        SidebarIconStyle::VioletGlow => pair("#1E1033", "#A78BFA"),
+        SidebarIconStyle::EmeraldGlow => pair("#06231A", "#2DD4A7"),
+        SidebarIconStyle::RubyGlow => pair("#2E0A12", "#FB7185"),
+        SidebarIconStyle::Rainbow => {
+            let fg = glyph_color(glyph);
+            Some((fg, fg))
+        }
+        _ => None,
     }
 }
 
 /// One sidebar row icon in the chosen style. Classic is the original look;
 /// every other style restyles the same embedded glyphs.
-fn styled_row_icon(
+pub(crate) fn styled_row_icon(
     glyph: SidebarGlyph,
     active: bool,
     style: SidebarIconStyle,
@@ -98,6 +170,27 @@ fn styled_row_icon(
         SidebarGlyph::Bookmark | SidebarGlyph::BookmarkCollection => Some(&icons::BOOKMARK_SOLID),
         _ => None,
     };
+    if let Some((chip, fg)) = luminous_colors(style, glyph) {
+        // Luminous SVG chip: dark tinted tile, bright glyph, colored glow.
+        // Rainbow uses the kind color for both, washed for the tile.
+        let tile = if style == SidebarIconStyle::Rainbow {
+            chip.with_alpha(56)
+        } else {
+            chip
+        };
+        return row()
+            .size(20.0, 20.0)
+            .center()
+            .radius(6.0)
+            .fill(tile.ink())
+            .border(1.0, fg.with_alpha(140).ink())
+            .shadow(0.0, 6.0, fg.to_rune().alpha(0.45))
+            .child(super::glyph(
+                solid.unwrap_or_else(|| glyph.icon()),
+                13.0,
+                fg.ink(),
+            ));
+    }
     match style {
         SidebarIconStyle::Classic => {
             let icon = if active {
@@ -131,6 +224,16 @@ fn styled_row_icon(
             .border(1.0, p.border.ink())
             .child(super::glyph(glyph.icon(), 13.0, icon_fg.ink())),
         SidebarIconStyle::Minimal => super::glyph(glyph.icon(), 13.0, p.text_muted.ink()),
+        SidebarIconStyle::Neon
+        | SidebarIconStyle::Aurora
+        | SidebarIconStyle::Sunset
+        | SidebarIconStyle::Ocean
+        | SidebarIconStyle::Candy
+        | SidebarIconStyle::GoldGlow
+        | SidebarIconStyle::VioletGlow
+        | SidebarIconStyle::EmeraldGlow
+        | SidebarIconStyle::RubyGlow
+        | SidebarIconStyle::Rainbow => unreachable!("luminous handled above"),
         SidebarIconStyle::Crescent => {
             if glyph == SidebarGlyph::Folder {
                 super::glyph(&icons::FOLDER_CRESCENT_STYLE, 16.0, icon_fg.ink())
@@ -1698,6 +1801,39 @@ fn row_view(
                 tx,
             );
         });
+    } else if section_id == crate::views::shell::dalil_medium::PLACES_SECTION_ID
+        && r.id.starts_with('/')
+    {
+        // Places rows: standard folders and GTK bookmarks (Telegram etc.).
+        // Dropping files on a row moves them into that folder; bookmarks
+        // get Open / Open in New Tab / Rename / Remove from Sidebar.
+        let path = PathBuf::from(&r.id);
+        if !disabled {
+            let anchor = format!("sidebar/place/{}", path.display());
+            line = crate::files_drag::manual_target(
+                line,
+                format!("drop/{anchor}"),
+                crate::files_drag::DropAction::Folder {
+                    path: path.clone(),
+                    anchor,
+                    parent_level: None,
+                    spring: false,
+                },
+                16,
+            );
+        }
+        if r.glyph == SidebarGlyph::Bookmark {
+            let trigger = row_key;
+            line = line.on_secondary_press(move |s: &mut AppState, press, tx| {
+                crate::views::shell::dalil_medium::open_place_bookmark_menu(
+                    s,
+                    path.clone(),
+                    (press.x, press.y),
+                    trigger.clone(),
+                    tx,
+                );
+            });
+        }
     } else if section_id == "devices" {
         if let Some(device_id) =
             r.id.strip_prefix(super::shell::kdeconnect::ROW_KDECONNECT_PREFIX)

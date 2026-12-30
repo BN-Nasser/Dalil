@@ -5,7 +5,9 @@
 use std::path::{Path, PathBuf};
 
 use dalil_core::ToastLevel;
-use dalil_core::easy::{DiskReport, SmartFolder, SmartQuery, analyze_disk, run_smart_query};
+use dalil_core::easy::{
+    DiskReport, SmartFolder, SmartQuery, analyze_disk, run_smart_query_cancellable,
+};
 use rune::{El, ScrollSpec, Tx, col, el, row};
 use rune_kit::ScrollBar as _;
 
@@ -36,6 +38,11 @@ pub enum EasyView {
     TextTag(String),
 }
 
+enum EasyJob {
+    Results(Vec<PathBuf>),
+    Disk(Box<DiskReport>),
+}
+
 #[derive(Default)]
 pub struct EasyUi {
     pub active: Option<EasyView>,
@@ -43,6 +50,59 @@ pub struct EasyUi {
     pub disk: Option<DiskReport>,
     pub query: rune::TextEdit,
     pub name: rune::TextEdit,
+    /// A background smart-folder/disk scan is running.
+    pub loading: bool,
+    scan_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    scan_rx: Option<std::sync::mpsc::Receiver<(u64, EasyJob)>>,
+    scan_generation: u64,
+}
+
+pub fn cancel_scan(s: &mut AppState) {
+    if let Some(cancel) = s.easy.scan_cancel.take() {
+        cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    s.easy.scan_rx = None;
+    s.easy.loading = false;
+}
+
+fn start_job(
+    s: &mut AppState,
+    job: impl FnOnce(&std::sync::atomic::AtomicBool) -> EasyJob + Send + 'static,
+) {
+    cancel_scan(s);
+    s.easy.loading = true;
+    s.easy.scan_generation += 1;
+    let generation = s.easy.scan_generation;
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    s.easy.scan_cancel = Some(cancel.clone());
+    let (tx, rx) = std::sync::mpsc::channel();
+    s.easy.scan_rx = Some(rx);
+    let wake = s.wake.clone();
+    std::thread::spawn(move || {
+        let result = job(&cancel);
+        let _ = tx.send((generation, result));
+        if let Some(waker) = &wake {
+            waker();
+        }
+    });
+}
+
+pub fn poll(s: &mut AppState) -> bool {
+    if let Some(rx) = &s.easy.scan_rx
+        && let Ok((generation, job)) = rx.try_recv()
+    {
+        if generation == s.easy.scan_generation {
+            match job {
+                EasyJob::Results(results) => s.easy.results = results,
+                EasyJob::Disk(report) => s.easy.disk = Some(*report),
+            }
+            s.easy.loading = false;
+            s.easy.scan_rx = None;
+            s.easy.scan_cancel = None;
+            return true;
+        }
+    }
+    false
 }
 
 impl EasyUi {
@@ -197,7 +257,12 @@ fn run_query(s: &mut AppState, folder: &SmartFolder) {
         .as_ref()
         .map(|f| (f.config().text_tags.clone(), f.config().starred.clone()))
         .unwrap_or_default();
-    s.easy.results = run_smart_query(&root, &query, &tags, &starred, 1000);
+    s.easy.results.clear();
+    start_job(s, move |cancel| {
+        EasyJob::Results(run_smart_query_cancellable(
+            &root, &query, &tags, &starred, 1000, cancel,
+        ))
+    });
 }
 
 pub fn activate_row(s: &mut AppState, row_id: &str) {
@@ -256,6 +321,7 @@ pub fn activate_row(s: &mut AppState, row_id: &str) {
 }
 
 pub fn exit(s: &mut AppState) {
+    cancel_scan(s);
     if s.easy.active.take().is_some() {
         s.easy.results.clear();
         s.easy.disk = None;
@@ -408,7 +474,10 @@ pub fn folder_color(s: &AppState, path: &Path) -> Option<theme::Color> {
 
 pub fn open_disk_analyzer(s: &mut AppState, root: Option<PathBuf>) {
     let root = root.unwrap_or_else(|| current_dir(s));
-    s.easy.disk = Some(analyze_disk(&root, 60));
+    s.easy.disk = None;
+    start_job(s, move |_cancel| {
+        EasyJob::Disk(Box::new(analyze_disk(&root, 60)))
+    });
     s.easy.active = Some(EasyView::Disk);
     s.shell.sidebar.active = Some(ROW_DISK.into());
     s.sync_shell();
@@ -517,6 +586,18 @@ fn path_row(s: &AppState, path: &Path, p: &theme::Palette, meta: Option<String>)
         .on_press(move |s: &mut AppState, _: &mut Tx| {
             exit(s);
             s.navigate(nav_target.display().to_string());
+        })
+        .on_secondary_press({
+            let target = path.to_path_buf();
+            move |s: &mut AppState, press, tx: &mut Tx| {
+                super::dalil_medium::open_result_menu(
+                    s,
+                    target.clone(),
+                    (press.x, press.y),
+                    format!("easy/item/{}", target.display()),
+                    tx,
+                );
+            }
         })
         .child(glyph(
             if is_dir {
@@ -688,7 +769,26 @@ pub(super) fn view(s: &AppState, appearance: theme::Appearance) -> El {
         col()
     };
 
-    let body: El = if let EasyView::Disk = active {
+    let body: El = if s.easy.loading && s.easy.results.is_empty() && s.easy.disk.is_none() {
+        col()
+            .key("easy/loading")
+            .w_full()
+            .grow(1.0)
+            .center()
+            .gap(8.0)
+            .child(glyph(&icons::SEARCH, 28.0, p.accent.ink()))
+            .child(txt(
+                t("medium.loading"),
+                TYPE_BODY_MEDIUM,
+                p.text_primary.ink(),
+            ))
+            .child(button(
+                "easy/cancel-scan",
+                t("medium.cancel"),
+                &p,
+                cancel_scan,
+            ))
+    } else if let EasyView::Disk = active {
         disk_body(s, &p)
     } else if s.easy.results.is_empty() {
         col()
