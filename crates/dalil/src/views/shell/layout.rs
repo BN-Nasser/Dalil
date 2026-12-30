@@ -52,6 +52,7 @@ pub fn view(s: &AppState, m: &ShellView) -> El {
                 .pixels_fit(backdrop, rune::SurfaceFit::Fill)
                 .opacity(custom.image_opacity(f32::from(p.bg.a) / 255.0))
                 .paint_order(-10)
+                .inert()
                 .a11y_hidden(),
         );
     }
@@ -135,8 +136,19 @@ pub fn view(s: &AppState, m: &ShellView) -> El {
         .h_full()
         .min_h(0.0)
         .child(work);
-    if crate::drawer::visible(s) {
+    if !s.drawer.is_empty() {
         area = area.child(drawer::view(s, appearance));
+    } else if crate::drawer::visible(s) {
+        // Empty drawer during a drag overlays the listing instead of taking
+        // layout space: shrinking the pane mid-gesture shifts every tile and
+        // drop rectangle under the pointer, which can kill the drag on
+        // compositors that re-hit-test on the relayout frame (GNOME/Mutter).
+        area = area.child(
+            el().key("drawer/overlay")
+                .pin(Some(0.0), None, Some(0.0), Some(0.0))
+                .paint_order(40)
+                .child(drawer::view(s, appearance)),
+        );
     }
     root = root.child(body.child(area));
 
@@ -208,6 +220,10 @@ pub fn view(s: &AppState, m: &ShellView) -> El {
                 .size(66.0, 60.0)
                 .opacity(0.92)
                 .paint_order(50)
+                // The preview sits under the pointer for the whole gesture;
+                // it must never take hits or the compositor/runtime can
+                // retarget or cancel the drag when it mounts (GNOME/Mutter).
+                .inert()
                 .a11y_hidden()
                 .child(preview),
         );

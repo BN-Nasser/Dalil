@@ -3858,6 +3858,53 @@ mod tests {
     }
 
     #[test]
+    fn fast_icons_drag_at_fractional_scale_drops_without_frames_between_events() {
+        on_big_stack(|| {
+            // Regression (GNOME/Mutter, maximized, fractional scale): a real
+            // hand sends down/move/up with no frame settling in between, in a
+            // home folder full of folders. The drop must still land.
+            let tree = TempTree::new("fast-icons-drag");
+            let root = tree.path();
+            let mut entries = Vec::new();
+            for i in 0..30 {
+                let dir = root.join(format!("Folder{i:02}"));
+                std::fs::create_dir_all(&dir).unwrap();
+                entries.push(dir_entry(i, dir));
+            }
+            let source = root.join("note.txt");
+            std::fs::write(&source, b"note").unwrap();
+            entries.push(entry(30, source.clone()));
+            let mut state = drag_state(root, entries);
+            let pane = state.active_pane_id().expect("active pane");
+            state
+                .files
+                .get_mut(&pane)
+                .unwrap()
+                .set_mode(dalil_core::ViewMode::Grid);
+            let mut rt = Runtime::new(state, app_view, (1920.0, 1080.0), Env::new(true, 1.25));
+            let _ = rt.frame(0.0);
+            let (sx, sy) =
+                element_center(&rt, &format!("grid/{}", source.display())).expect("source tile");
+            let target = root.join("Folder00");
+            let (tx_, ty) =
+                element_center(&rt, &format!("grid/{}", target.display())).expect("target tile");
+            // No frames between events: one fast gesture, like a real mouse
+            // under a compositor that coalesces motion.
+            rt.pointer_down(sx, sy);
+            rt.pointer_move(sx + 20.0, sy - 20.0);
+            rt.pointer_move(tx_, ty);
+            rt.pointer_up(tx_, ty);
+            let _ = rt.frame(0.016);
+            let destination = target.join("note.txt");
+            wait_for(
+                "the fast icons drag lands in Folder00",
+                Duration::from_secs(10),
+                || destination.is_file() && !source.exists(),
+            );
+        });
+    }
+
+    #[test]
     fn dropping_into_a_folder_of_only_folders_uses_its_panel_listing() {
         on_big_stack(|| {
             // `2025` holds no files, only the `Invoices` folder. Dropping on

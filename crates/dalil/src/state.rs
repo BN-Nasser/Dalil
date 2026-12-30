@@ -3541,8 +3541,8 @@ impl FilesHost for AppState {
         crate::files_drag::manual_move(self, point, tx);
     }
 
-    fn manual_drag_up(&mut self, point: (f32, f32), copy: bool, tx: &mut Tx) {
-        crate::files_drag::manual_up(self, point, copy, tx);
+    fn manual_drag_up(&mut self, point: (f32, f32), copy: bool, cancelled: bool, tx: &mut Tx) {
+        crate::files_drag::manual_up(self, point, copy, cancelled, tx);
     }
 
     fn note_drop_rect(

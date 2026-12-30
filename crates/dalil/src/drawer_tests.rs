@@ -554,7 +554,7 @@ fn a_folder_never_goes_inside_itself_nor_an_item_where_it_already_is() {
 }
 
 #[test]
-fn a_drag_opens_the_drawer_below_the_files_and_drops_into_it() {
+fn a_drag_opens_the_drawer_over_the_files_and_drops_into_it() {
     let tree = Tree::new();
     let (one, _two) = (tree.file("here/one.txt"), tree.file("here/two.txt"));
     in_window(tree.0.join("here"), move |rt| {
@@ -567,9 +567,12 @@ fn a_drag_opens_the_drawer_below_the_files_and_drops_into_it() {
             el.unwrap_or_else(|| panic!("{key}")).target
         };
         let (drawer, work) = (rect("drawer"), rect("shell/work"));
+        // The empty drawer overlays the listing during a drag instead of
+        // taking layout space: shrinking the pane mid-gesture shifts every
+        // tile and drop rectangle under the pointer (GNOME/Mutter drag loss).
         assert!(
-            work[1] + work[3] <= drawer[1] + 0.5,
-            "the panes end where the drawer starts: {work:?} {drawer:?}"
+            drawer[1] < work[1] + work[3] && drawer[1] + drawer[3] <= work[1] + work[3] + 0.5,
+            "the drawer overlays the bottom of the panes: {work:?} {drawer:?}"
         );
         assert_eq!(rt.find("sidebar"), sidebar, "the sidebar stays put");
 

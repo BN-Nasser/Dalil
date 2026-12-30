@@ -635,7 +635,19 @@ fn hit_drop_rect(state: &AppState, payload: &FileDrag, point: (f32, f32)) -> Opt
 /// Pointer pressed on a drag source: remember the payload; the drag itself
 /// starts once the pointer moves past [`MANUAL_THRESHOLD`], so plain clicks
 /// and double-clicks keep working.
+/// `DALIL_DRAG_DEBUG=1`: one stderr line per manual-drag phase, for
+/// diagnosing compositor-specific drag failures on a user's machine.
+pub fn drag_debug() -> bool {
+    std::env::var_os("DALIL_DRAG_DEBUG").is_some()
+}
+
 pub fn manual_down(state: &mut AppState, payload: Option<FileDrag>, point: (f32, f32)) {
+    if drag_debug() {
+        eprintln!(
+            "dalil-drag down point={point:?} payload={:?}",
+            payload.as_ref().map(|p| &p.sources)
+        );
+    }
     state.drag.manual = payload.map(|payload| ManualDrag {
         payload,
         start: point,
@@ -660,6 +672,9 @@ pub fn manual_move(state: &mut AppState, point: (f32, f32), tx: &mut Tx) {
             return;
         }
         manual.active = true;
+        if drag_debug() {
+            eprintln!("dalil-drag active point={point:?}");
+        }
         let payload = manual.payload.clone();
         start_drag(state, &payload, tx);
         // The drawer slides in and source tiles dim with transitions.
@@ -734,14 +749,39 @@ pub fn manual_move(state: &mut AppState, point: (f32, f32), tx: &mut Tx) {
 }
 
 /// Pointer released: drop on the hovered target, or cancel cleanly.
-pub fn manual_up(state: &mut AppState, point: (f32, f32), copy: bool, tx: &mut Tx) {
+pub fn manual_up(
+    state: &mut AppState,
+    point: (f32, f32),
+    copy: bool,
+    cancelled: bool,
+    tx: &mut Tx,
+) {
     let Some(manual) = state.drag.manual.take() else {
+        if drag_debug() {
+            eprintln!("dalil-drag up point={point:?} cancelled={cancelled} no-manual");
+        }
         return;
     };
+    if drag_debug() {
+        eprintln!(
+            "dalil-drag up point={point:?} cancelled={cancelled} active={} hover={:?}",
+            manual.active, manual.hover_key
+        );
+    }
     if !manual.active {
         return;
     }
+    if cancelled {
+        end_drag(state);
+        return;
+    }
     let hit = hit_drop_rect(state, &manual.payload, point);
+    if drag_debug() {
+        eprintln!(
+            "dalil-drag hit={:?}",
+            hit.as_ref().map(|d| (&d.key, d.rect))
+        );
+    }
     match hit.map(|d| d.action) {
         Some(DropAction::Folder { path, .. }) => {
             drop_on_target(state, &manual.payload, &path, copy);
@@ -784,7 +824,7 @@ pub fn manual_source(
             rune::Phase::Move => manual_move(s, point, tx),
             rune::Phase::Up => {
                 let mods = tx.mods();
-                manual_up(s, point, mods.ctrl || mods.cmd, tx);
+                manual_up(s, point, mods.ctrl || mods.cmd, d.cancelled(), tx);
             }
         }
     })

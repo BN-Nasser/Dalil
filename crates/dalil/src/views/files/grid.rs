@@ -1360,11 +1360,10 @@ fn tile<S: FilesHost>(s: &S, i: usize, cell: f32, label_w: f32, count: usize) ->
     if is_dragging_source {
         // Lifted into the consolidated drag stack: leave an empty slot in the grid
         // while dragging and spring smoothly back if the drag is cancelled.
-        tile = tile
-            .opacity(0.0)
-            .scale(0.62)
-            .scale_motion(FOLDER_SPRING)
-            .motion(FOLDER_SPRING);
+        // Keep the source tile mounted and stable (dimmed only): shrinking
+        // or fading it to invisible mid-gesture can make the runtime drop
+        // pointer capture on compositors that re-hit-test every frame.
+        tile = tile.opacity(0.45);
     } else {
         tile = style_row(tile, &p, flags);
         if !flags.selected && !flags.drag_over {

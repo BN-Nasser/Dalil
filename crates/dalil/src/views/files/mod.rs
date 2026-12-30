@@ -649,7 +649,7 @@ pub trait FilesHost: 'static {
     ) {
     }
     fn manual_drag_move(&mut self, _point: (f32, f32), _tx: &mut Tx) {}
-    fn manual_drag_up(&mut self, _point: (f32, f32), _copy: bool, _tx: &mut Tx) {}
+    fn manual_drag_up(&mut self, _point: (f32, f32), _copy: bool, _cancelled: bool, _tx: &mut Tx) {}
     /// A drop target element laid out at `rect` (window points).
     fn note_drop_rect(
         &mut self,
@@ -1796,7 +1796,7 @@ fn attach_drag<S: FilesHost>(
             rune::Phase::Move => s.manual_drag_move(point, tx),
             rune::Phase::Up => {
                 let mods = tx.mods();
-                s.manual_drag_up(point, mods.ctrl || mods.cmd, tx);
+                s.manual_drag_up(point, mods.ctrl || mods.cmd, d.cancelled(), tx);
             }
         }
     })

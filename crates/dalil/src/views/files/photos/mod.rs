@@ -901,7 +901,7 @@ fn photo_tile<S: FilesHost>(
     }
 
     if files.drag.dragging.contains(&path) {
-        tile = tile.opacity(0.0);
+        tile = tile.opacity(0.45);
     } else if f.cut {
         tile = tile.opacity(0.55);
     } else if f.hidden {
