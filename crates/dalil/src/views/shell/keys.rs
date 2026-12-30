@@ -1147,7 +1147,7 @@ pub(super) fn run_menu_cmd_on(
             files.selection.select_all(entries);
         }
         MenuCmd::DeselectAll => {
-            s.files_pane_mut().files_mut().selection.none();
+            s.files_pane_mut().files_mut().selection.deselect_all();
         }
         MenuCmd::ToggleHidden => s.toggle_show_hidden(),
         MenuCmd::OpenTerminal => {
