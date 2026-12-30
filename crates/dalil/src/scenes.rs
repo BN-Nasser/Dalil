@@ -111,6 +111,7 @@ pub const ALL: &[Scene] = &[
     ("backdrop-emerald-night", backdrop_emerald_night),
     ("context-submenus", context_submenus),
     ("context-submenu-open", context_submenu_open),
+    ("context-submenu-delete", context_submenu_delete),
     ("settings-colors-swatches", settings_colors_swatches),
     ("settings-icon-style", settings_icon_style),
     ("sidebar-icons-classic", sidebar_icons_classic),
@@ -1741,6 +1742,10 @@ fn context_submenus(state: &mut AppState) {
 
 fn context_submenu_open(state: &mut AppState) {
     context_submenus_with(state, Some("folder-color"));
+}
+
+fn context_submenu_delete(state: &mut AppState) {
+    context_submenus_with(state, Some("menu-delete"));
 }
 
 fn settings_colors_swatches(state: &mut AppState) {
