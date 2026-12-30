@@ -184,8 +184,17 @@ impl SelectionModel {
         if !additive {
             self.selected.clear();
         }
+        let mut any = false;
         for path in paths {
+            any = true;
             self.selected.insert(path);
+        }
+        // A rubber band over nothing (a plain click on empty space in
+        // every view) also drops the cursor outline.
+        if !any && !additive {
+            self.anchor = None;
+            self.cursor = None;
+            self.cursor_hint = 0;
         }
     }
 
@@ -233,6 +242,19 @@ impl SelectionModel {
     pub fn none(&mut self) {
         self.invalidate();
         self.selected.clear();
+    }
+
+    /// Clears the selection, anchor and keyboard cursor, so no row or
+    /// tile keeps its outline. This is what a press on empty space (and
+    /// Deselect All) must do: keeping the cursor left the previously
+    /// clicked video visibly "still marked" after clicking far away.
+    /// Cut marks survive, as in Nautilus.
+    pub fn deselect_all(&mut self) {
+        self.invalidate();
+        self.selected.clear();
+        self.anchor = None;
+        self.cursor = None;
+        self.cursor_hint = 0;
     }
 
     /// Clears the selection, cut marks, anchor and cursor.
