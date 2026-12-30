@@ -659,7 +659,16 @@ pub fn rebuild_places(s: &mut AppState) {
         rows.push(SidebarRowView {
             id: place.path.display().to_string(),
             label: place_label(&place.key, &place.label),
-            glyph: SidebarGlyph::Folder,
+            glyph: match place.key.as_str() {
+                // The distinctive Media-category icons live on the real
+                // Places rows themselves: one row per folder, and pressing
+                // it opens that folder (no duplicate search category).
+                "documents" => SidebarGlyph::Documents,
+                "music" => SidebarGlyph::Audio,
+                "pictures" => SidebarGlyph::Images,
+                "videos" => SidebarGlyph::Videos,
+                _ => SidebarGlyph::Folder,
+            },
             detail,
             tooltip: Some(place.path.display().to_string()),
             ..SidebarRowView::default()
@@ -694,11 +703,11 @@ pub fn rebuild_places(s: &mut AppState) {
         ..SidebarRowView::default()
     });
     // Media sub-categories, each with its own fixed luminous icon/color.
+    // Images/Videos/Audio/Documents are the real Places folders above
+    // (with these same icons); only Archives/Code stay as Media search
+    // categories here, so nothing is listed twice. The full category
+    // set remains as chips inside the Media view.
     for (category, glyph) in [
-        (medium::MediaCategory::Images, SidebarGlyph::Images),
-        (medium::MediaCategory::Videos, SidebarGlyph::Videos),
-        (medium::MediaCategory::Audio, SidebarGlyph::Audio),
-        (medium::MediaCategory::Documents, SidebarGlyph::Documents),
         (medium::MediaCategory::Archives, SidebarGlyph::Archives),
         (medium::MediaCategory::Code, SidebarGlyph::Code),
     ] {
@@ -2591,6 +2600,34 @@ mod tests {
             .find(|r| r.id.ends_with("Downloads"))
             .expect("downloads row");
         assert_eq!(downloads.detail.as_deref(), Some("1"));
+        // No duplicates: Documents/Videos/Music/Pictures appear once, as
+        // the real folders carrying the distinctive category icons, and
+        // no Media search-category rows repeat them.
+        for (folder, glyph) in [
+            ("Documents", SidebarGlyph::Documents),
+            ("Videos", SidebarGlyph::Videos),
+            ("Music", SidebarGlyph::Audio),
+            ("Pictures", SidebarGlyph::Images),
+        ] {
+            let matches: Vec<_> = places
+                .rows
+                .iter()
+                .filter(|r| r.label.trim() == folder)
+                .collect();
+            assert_eq!(matches.len(), 1, "{folder} listed once");
+            assert_eq!(matches[0].glyph, glyph, "{folder} icon");
+            assert_eq!(
+                matches[0].id,
+                home.join(folder).display().to_string(),
+                "{folder} opens the real folder"
+            );
+        }
+        assert!(
+            !places.rows.iter().any(|r| r.id.starts_with("medium:media:")
+                && !r.id.ends_with("archives")
+                && !r.id.ends_with("code")),
+            "only Archives/Code remain as Media categories"
+        );
         // bring_to_front keeps places right after favorites in top_order too.
         state.shell.sidebar.top_order = vec![
             "custom:favorites".into(),
