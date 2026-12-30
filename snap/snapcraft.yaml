@@ -22,7 +22,7 @@
 
 name: dalil
 base: core24
-version: '0.6.17'
+version: '0.6.18'
 summary: Premium native file manager — 32 themes, panes, drawer, cascading drag
 description: |
   Dalil is a premium native file manager built with Rust: up to four
