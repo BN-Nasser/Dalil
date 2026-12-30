@@ -2262,17 +2262,9 @@ pub fn entry_icon<S: FilesHost>(s: &S, entry: &FileEntry, size: f32) -> El {
                 size,
             );
         }
-        if style == dalil_core::config::FolderIconStyle::Yaru {
-            let icon = yaru_folder_icon(size, s.folder_color(&entry.path));
-            return folder_with_crescent(s, icon, size);
-        }
-        let icon = super::glyph(
-            folder_style_icon(style),
-            size,
-            s.folder_color(&entry.path)
-                .unwrap_or_else(|| s.palette().accent)
-                .to_rune(),
-        );
+        // Every style draws the real embedded folder artwork (Adwaita,
+        // recolored), identical on Linux, Windows and macOS.
+        let icon = folder_preview(style, size, s.folder_color(&entry.path), s.palette().accent);
         return folder_with_crescent(s, icon, size);
     }
     if thumbnail_reads_at(entry, size)
@@ -2313,33 +2305,66 @@ pub fn folder_style_icon(style: dalil_core::config::FolderIconStyle) -> &'static
     }
 }
 
-/// Ubuntu Yaru folder: muted neutral-gray body with the orange tab, drawn
-/// in two close tones like Ubuntu's own folder. A chosen folder color tints
-/// the body; the tab stays Yaru orange. No accent strip under the folder.
+/// Ubuntu Yaru folder: the real embedded folder artwork with a muted
+/// neutral-gray body and the orange back tab, like Ubuntu's own folder.
+/// A chosen folder color tints the body; the tab stays Yaru orange.
 pub fn yaru_folder_icon(size: f32, body: Option<crate::theme::Color>) -> El {
     let body = body.unwrap_or_else(|| crate::theme::Color::from_hex("#969696"));
-    let front = body.mix(crate::theme::Color::from_hex("#FFFFFF"), 0.07);
-    let orange = crate::theme::Color::from_hex("#E95420");
-    let radius = (size * 0.10).max(2.0);
-    el().size(size, size)
-        .child(
-            el().pin(Some(size * 0.04), Some(size * 0.14), None, None)
-                .size(size * 0.46, size * 0.30)
-                .radius(radius)
-                .fill(orange.to_rune()),
-        )
-        .child(
-            el().pin(Some(0.0), Some(size * 0.24), None, None)
-                .size(size, size * 0.70)
-                .radius(radius)
-                .fill(body.to_rune()),
-        )
-        .child(
-            el().pin(Some(0.0), Some(size * 0.38), None, None)
-                .size(size, size * 0.56)
-                .radius(radius)
-                .fill(front.to_rune()),
-        )
+    crate::folder_art::folder_el(
+        size,
+        body,
+        Some(crate::theme::Color::from_hex("#E95420")),
+        false,
+    )
+}
+
+/// One folder-icon library style as the real embedded folder artwork:
+/// Classic/Rounded in the chosen color, Yaru gray with the orange tab,
+/// Minimal flat, Outline pale, and the emblem styles with a white
+/// emblem over the folder front.
+pub fn folder_preview(
+    style: dalil_core::config::FolderIconStyle,
+    size: f32,
+    chosen: Option<crate::theme::Color>,
+    fallback: crate::theme::Color,
+) -> El {
+    use dalil_core::config::FolderIconStyle as S;
+    let white = crate::theme::Color::from_hex("#FFFFFF");
+    let color = chosen.unwrap_or(fallback);
+    let (body, tab, flat, emblem) = match style {
+        S::Classic | S::Rounded => (color, None, false, None),
+        S::Yaru => (
+            chosen.unwrap_or_else(|| crate::theme::Color::from_hex("#969696")),
+            Some(crate::theme::Color::from_hex("#E95420")),
+            false,
+            None,
+        ),
+        S::Minimal => (color, None, true, None),
+        S::Outline => (color.mix(white, 0.72), None, false, None),
+        S::Crescent => (color, None, false, Some(&super::icons::EMBLEM_CRESCENT)),
+        S::Star => (color, None, false, Some(&super::icons::EMBLEM_STAR)),
+        S::Heart => (color, None, false, Some(&super::icons::EMBLEM_HEART)),
+        S::Code => (color, None, false, Some(&super::icons::EMBLEM_CODE)),
+        S::Music => (color, None, false, Some(&super::icons::EMBLEM_MUSIC)),
+        S::Photo => (color, None, false, Some(&super::icons::EMBLEM_PHOTO)),
+        S::Lock => (color, None, false, Some(&super::icons::EMBLEM_LOCK)),
+        S::Gem => (color, None, false, Some(&super::icons::EMBLEM_GEM)),
+    };
+    let folder = crate::folder_art::folder_el(size, body, tab, flat);
+    match emblem {
+        Some(emblem) if size >= 24.0 => {
+            let badge = size * 0.42;
+            el().size(size, size).child(folder).child(
+                super::glyph(emblem, badge, white.to_rune()).pin(
+                    Some((size - badge) / 2.0),
+                    Some(size * 0.42),
+                    None,
+                    None,
+                ),
+            )
+        }
+        _ => folder,
+    }
 }
 
 /// Overlay the Dalil crescent badge on a folder icon when enabled in Settings.
