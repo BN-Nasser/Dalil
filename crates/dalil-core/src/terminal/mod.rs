@@ -358,6 +358,30 @@ pub fn spawn(argv: &[String], dir: &Path) -> io::Result<u32> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "empty terminal command"))?;
     let mut command = Command::new(program);
     command.args(args).current_dir(dir);
+    // A terminal launched without the session bus / Wayland display
+    // exits silently (gnome-terminal delegates over D-Bus). Fill them
+    // from XDG_RUNTIME_DIR when the parent environment lacks them,
+    // e.g. when Dalil was started from a service or a bare launcher.
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
+        let runtime = Path::new(&runtime);
+        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+            let bus = runtime.join("bus");
+            if bus.exists() {
+                command.env(
+                    "DBUS_SESSION_BUS_ADDRESS",
+                    format!("unix:path={}", bus.display()),
+                );
+            }
+        }
+        if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+            for name in ["wayland-0", "wayland-1"] {
+                if runtime.join(name).exists() {
+                    command.env("WAYLAND_DISPLAY", name);
+                    break;
+                }
+            }
+        }
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
