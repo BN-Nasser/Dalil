@@ -880,6 +880,24 @@ pub(crate) fn paste_files(s: &mut AppState, tx: &mut Tx) {
             return;
         }
         let files = content.files();
+        // A screenshot (or any copied image) pastes as a PNG file in the
+        // current folder, like Windows Explorer / Nautilus.
+        if files.is_empty()
+            && let Some(image) = content.image()
+        {
+            match write_pasted_image(&dest, image.png()) {
+                Ok(path) => {
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    s.reload();
+                    s.set_status(crate::i18n::t_args("ops.pasted_image", &[("name", name)]));
+                }
+                Err(error) => s.set_status(error.to_string()),
+            }
+            return;
+        }
         if !(files.is_empty()
             && content.is_empty()
             && s.owns_clipboard()
@@ -890,6 +908,47 @@ pub(crate) fn paste_files(s: &mut AppState, tx: &mut Tx) {
         s.paste();
     });
 }
+
+/// Save clipboard image bytes as `Screenshot YYYY-MM-DD HH-MM-SS.png` in
+/// `dest` (numbered on collision), never overwriting an existing file.
+pub(crate) fn write_pasted_image(dest: &Path, png: &[u8]) -> std::io::Result<PathBuf> {
+    let now = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::system());
+    let stem = format!(
+        "Screenshot {:04}-{:02}-{:02} {:02}-{:02}-{:02}",
+        now.date().year(),
+        now.date().month(),
+        now.date().day(),
+        now.time().hour(),
+        now.time().minute(),
+        now.time().second()
+    );
+    for n in 0..1000 {
+        let name = if n == 0 {
+            format!("{stem}.png")
+        } else {
+            format!("{stem} ({n}).png")
+        };
+        let path = dest.join(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                use std::io::Write;
+                file.write_all(png)?;
+                return Ok(path);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "too many screenshots with the same name",
+    ))
+}
+
 /// Run one menu entry (and the matching keyboard shortcut).
 pub(super) fn run_menu_cmd(s: &mut AppState, cmd: MenuCmd, tx: &mut Tx) {
     run_menu_cmd_on(s, cmd, None, None, tx);
