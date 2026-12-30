@@ -826,6 +826,43 @@ pub(crate) fn persist_folder_preview(s: &mut AppState) {
     save_sidebar_or_rollback(s, prev_sidebar);
 }
 
+
+/// Persist the live row order after a manual reorder drag in `section_id`
+/// (Places order, or a custom section's pinned paths).
+pub(crate) fn persist_row_order(s: &mut AppState, section_id: &str) {
+    let order: Vec<String> = s
+        .shell
+        .sidebar
+        .sections
+        .iter()
+        .find(|sec| sec.id == section_id)
+        .map(|sec| sec.rows.iter().map(|row| row.id.clone()).collect())
+        .unwrap_or_default();
+    if order.is_empty() {
+        return;
+    }
+    let Some(file) = s.config.as_mut() else {
+        return;
+    };
+    let previous = file.config().sidebar.clone();
+    let changed = if section_id == "medium-places" {
+        if file.config().sidebar.places_order == order {
+            false
+        } else {
+            file.config_mut().sidebar.places_order = order;
+            true
+        }
+    } else if let Some(raw) = raw_id(section_id) {
+        let paths: Vec<PathBuf> = order.into_iter().map(PathBuf::from).collect();
+        file.config_mut().sidebar.set_paths(raw, paths)
+    } else {
+        false
+    };
+    if changed && save_sidebar_or_rollback(s, previous) && section_id == "medium-places" {
+        super::dalil_medium::rebuild_places(s);
+    }
+}
+
 /// Update `pinned_drag_preview` while dragging pinned folders over `target_view_id`.
 pub(crate) fn update_folder_preview(
     s: &mut AppState,
