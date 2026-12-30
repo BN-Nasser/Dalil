@@ -496,6 +496,7 @@ pub(super) fn press_twice<S: FilesHost>(s: &mut S, pane: u32, tx: &mut Tx) -> bo
 fn press_empty<S: FilesHost>(s: &mut S, pane: u32, tx: &mut Tx) {
     if !press_twice(s, pane, tx) {
         s.focus_pane(pane, tx);
+        s.files_mut().selection.deselect_all();
     }
 }
 
