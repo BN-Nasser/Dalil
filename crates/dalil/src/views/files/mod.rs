@@ -2313,11 +2313,12 @@ pub fn folder_style_icon(style: dalil_core::config::FolderIconStyle) -> &'static
     }
 }
 
-/// Ubuntu Yaru folder: warm gray body with the orange tab, drawn in two
-/// tones. A chosen folder color tints the body; the tab stays Yaru orange.
+/// Ubuntu Yaru folder: muted neutral-gray body with the orange tab, drawn
+/// in two close tones like Ubuntu's own folder. A chosen folder color tints
+/// the body; the tab stays Yaru orange. No accent strip under the folder.
 pub fn yaru_folder_icon(size: f32, body: Option<crate::theme::Color>) -> El {
-    let body = body.unwrap_or_else(|| crate::theme::Color::from_hex("#AEA79F"));
-    let front = body.mix(crate::theme::Color::from_hex("#FFFFFF"), 0.18);
+    let body = body.unwrap_or_else(|| crate::theme::Color::from_hex("#969696"));
+    let front = body.mix(crate::theme::Color::from_hex("#FFFFFF"), 0.07);
     let orange = crate::theme::Color::from_hex("#E95420");
     let radius = (size * 0.10).max(2.0);
     el().size(size, size)
@@ -2338,12 +2339,6 @@ pub fn yaru_folder_icon(size: f32, body: Option<crate::theme::Color>) -> El {
                 .size(size, size * 0.56)
                 .radius(radius)
                 .fill(front.to_rune()),
-        )
-        .child(
-            el().pin(Some(0.0), Some(size * 0.88), None, None)
-                .size(size, (size * 0.06).max(1.5))
-                .radius(radius)
-                .fill(orange.to_rune()),
         )
 }
 

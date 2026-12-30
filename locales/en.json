@@ -899,6 +899,7 @@
   "sidebar.move_to_bottom": "Move to Bottom Panel",
   "sidebar.move_to_top": "Move to Top Panel",
   "sidebar.move_up": "Move Up",
+  "sidebar.new_bookmark": "New bookmark",
   "sidebar.new_section": "New Section…",
   "sidebar.panel_empty": "No items in this panel",
   "sidebar.pinned_to": "Pinned to {{name}}",

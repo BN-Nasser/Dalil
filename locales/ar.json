@@ -899,6 +899,7 @@
   "sidebar.move_to_bottom": "انقل إلى Bottom Panel",
   "sidebar.move_to_top": "انقل إلى Top Panel",
   "sidebar.move_up": "انقل Up",
+  "sidebar.new_bookmark": "علامة جديدة",
   "sidebar.new_section": "جديد قسم…",
   "sidebar.panel_empty": "No عناصر في ده panel",
   "sidebar.pinned_to": "اتثبت في {{name}}",

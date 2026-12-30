@@ -126,6 +126,7 @@ pub const ALL: &[Scene] = &[
     ("bookmark-menu", bookmark_menu),
     ("sidebar-rail", sidebar_rail),
     ("folder-icons-settings", folder_icons_settings),
+    ("yaru-new-bookmark", yaru_new_bookmark),
     ("folder-crescent-on", folder_crescent_on),
     ("folder-crescent-off", folder_crescent_off),
     ("folder-styles", folder_styles),
@@ -1878,6 +1879,27 @@ fn folder_icons_settings(state: &mut AppState) {
         state,
         crate::views::shell::preferences::AppearanceTab::Folders,
     );
+}
+
+fn yaru_new_bookmark(state: &mut AppState) {
+    let root = showcase(state, Appearance::YaruDark);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Yaru,
+        false,
+    );
+    if let Some(cfg) = state.config.as_mut() {
+        cfg.config_mut().appearance.folder_color = Some("#969696".into());
+    }
+    state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
+    state.sync_shell();
+    for sec in &mut state.shell.sidebar.sections {
+        if sec.id == "bookmarks" || sec.id.contains("favorites") {
+            sec.collapsed = false;
+        }
+    }
+    state.shell.sidebar.drop_hover_section = Some("custom:favorites".into());
 }
 
 fn folder_crescent_on(state: &mut AppState) {

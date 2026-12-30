@@ -504,7 +504,7 @@ pub fn analyze_disk(root: &Path, top: usize) -> DiskReport {
 /// Folder-color presets (name, hex). `None` in config = classic Dalil gold.
 pub const FOLDER_COLOR_PRESETS: &[(&str, &str)] = &[
     ("gold", "#F3B953"),
-    ("yaru-gray", "#AEA79F"),
+    ("yaru-gray", "#969696"),
     ("yaru-orange", "#E95420"),
     ("ubuntu-purple", "#77216F"),
     ("aubergine", "#2C001E"),

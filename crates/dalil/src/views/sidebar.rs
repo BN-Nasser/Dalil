@@ -1364,6 +1364,28 @@ fn section(
         }
     }
 
+    // Nautilus-style drop placeholder: while a folder drag hovers a
+    // pinnable section, show exactly where the new bookmark will land.
+    if drop_hover && (in_custom || sec.id == "bookmarks") && !icons_only {
+        group = group.child(
+            row()
+                .key(format!("sidebar/new-bookmark/{}", sec.id))
+                .h(row_h)
+                .px(metrics::SIDEBAR_PADDING + 12.0)
+                .gap(metrics::SIDEBAR_PADDING)
+                .center_y()
+                .radius(theme::RADIUS_MD)
+                .fill(p.accent_muted.ink())
+                .border(1.0, p.accent.ink())
+                .child(super::glyph(&icons::BOOKMARK, 16.0, p.accent.ink()))
+                .child(txt(
+                    t("sidebar.new_bookmark"),
+                    TYPE_CAPTION,
+                    p.text_primary.ink(),
+                )),
+        );
+    }
+
     // Absolute positioning keeps the marker out of layout and hit geometry.
     if let Some(preview) = &s.shell.sidebar.pinned_drag_preview
         && preview.target_section == sec.id
@@ -1937,6 +1959,59 @@ mod drop_tests {
                 assert_eq!(((y + height) * scale).round() - (y * scale).round(), 2.0);
             }
         }
+    }
+
+    #[test]
+    fn dragging_a_folder_over_the_sidebar_shows_new_bookmark_and_pins_on_drop() {
+        let root =
+            std::env::temp_dir().join(format!("dalil-new-bookmark-drag-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = root.join("Projects");
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut state = AppState {
+            config: Some(dalil_core::config::ConfigFile::load(
+                root.join("config.toml"),
+            )),
+            ..AppState::default()
+        };
+        sidebar_sections::ensure_defaults_and_rebuild(&mut state);
+        crate::files_drag::note_drop_rect(
+            &mut state,
+            "drop/sidebar/section/custom:favorites".into(),
+            [0.0, 100.0, 220.0, 120.0],
+            crate::files_drag::DropAction::PinSection {
+                raw: "favorites".into(),
+                section_id: "custom:favorites".into(),
+            },
+            15,
+        );
+        let payload = crate::files_drag::FileDrag {
+            sources: vec![folder.clone()],
+            lead: folder.clone(),
+            from_drawer: false,
+        };
+        let mut tx = Tx::default();
+        crate::files_drag::manual_down(&mut state, Some(payload), (500.0, 300.0));
+        crate::files_drag::manual_move(&mut state, (110.0, 160.0), &mut tx);
+        // This is the state the sidebar renders as the "New bookmark" row.
+        assert_eq!(
+            state.shell.sidebar.drop_hover_section.as_deref(),
+            Some("custom:favorites")
+        );
+        crate::files_drag::manual_up(&mut state, (110.0, 160.0), false, false, &mut tx);
+        assert!(
+            state
+                .config
+                .as_ref()
+                .unwrap()
+                .config()
+                .sidebar
+                .sections
+                .iter()
+                .any(|sec| sec.id == "favorites" && sec.paths.iter().any(|path| path == &folder)),
+            "drop must pin the folder into Favorites"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
