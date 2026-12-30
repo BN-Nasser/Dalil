@@ -1287,6 +1287,22 @@ fn section(
                 .frame_motion(rune::Anim::INSTANT),
         );
     }
+    // Manual-drag pin target: custom sections pin into themselves,
+    // Bookmarks pins into Favorites.
+    let pin_raw = sidebar_sections::raw_id(&sec.id)
+        .map(str::to_owned)
+        .or_else(|| (sec.id == "bookmarks").then(|| "favorites".to_owned()));
+    if let Some(raw) = pin_raw {
+        group = crate::files_drag::manual_target(
+            group,
+            format!("drop/sidebar/section/{}", sec.id),
+            crate::files_drag::DropAction::PinSection {
+                raw,
+                section_id: sec.id.clone(),
+            },
+            15,
+        );
+    }
     group
 }
 
@@ -1615,6 +1631,22 @@ fn row_view(
                 s.shell.sidebar.drop_hover_section = None;
                 tx.animated();
             });
+        // Manual file drags drop into this pinned folder (priority above
+        // the section pin target around it).
+        if !disabled {
+            let anchor = format!("sidebar/pinned/{}", path.display());
+            line = crate::files_drag::manual_target(
+                line,
+                format!("drop/{anchor}"),
+                crate::files_drag::DropAction::Folder {
+                    path: path.clone(),
+                    anchor,
+                    parent_level: None,
+                    spring: false,
+                },
+                16,
+            );
+        }
         let trigger = row_key;
         line = line.on_secondary_press(move |s: &mut AppState, press, tx| {
             sidebar_sections::open_section_row_menu(

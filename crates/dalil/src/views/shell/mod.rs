@@ -3632,7 +3632,10 @@ mod tests {
         rt.pointer_down(x, y);
         rt.pointer_move(x + 30.0, y);
         let _ = rt.frame(0.016);
-        assert!(rt.is_app_dragging(), "drag starts after the threshold");
+        assert!(
+            rt.state.drag.manual.as_ref().is_some_and(|m| m.active),
+            "drag starts after the threshold"
+        );
     }
 
     #[test]
@@ -3731,7 +3734,7 @@ mod tests {
             let (x, y) = (ax, ay + crate::files_drag::ROW_H * 0.5 + 1.0);
             rt.pointer_up(x, y);
             let _ = rt.frame(0.016);
-            assert!(!rt.is_app_dragging());
+            assert!(!rt.state.drag.manual.as_ref().is_some_and(|m| m.active));
             assert!(
                 !rt.state.drag.is_active(),
                 "drop ends the drag and clears every cascade panel"
@@ -3842,7 +3845,7 @@ mod tests {
             let _ = rt.frame(0.016);
             rt.pointer_up(x, y);
             let _ = rt.frame(0.016);
-            assert!(!rt.is_app_dragging());
+            assert!(!rt.state.drag.manual.as_ref().is_some_and(|m| m.active));
             assert!(!rt.state.drag.is_active());
             let destination = invoices.join("Invoice December.pdf");
             wait_for(
@@ -3913,7 +3916,7 @@ mod tests {
             );
             rt.pointer_up(x, y);
             let _ = rt.frame(0.016);
-            assert!(!rt.is_app_dragging());
+            assert!(!rt.state.drag.manual.as_ref().is_some_and(|m| m.active));
             assert!(!rt.state.drag.is_active());
             let destination = year.join("Invoice December.pdf");
             wait_for(
@@ -3952,7 +3955,7 @@ mod tests {
             );
             rt.pointer_up(x, y);
             let _ = rt.frame(0.016);
-            assert!(!rt.is_app_dragging());
+            assert!(!rt.state.drag.manual.as_ref().is_some_and(|m| m.active));
             assert!(!rt.state.drag.is_active());
             let destination = favorite.join("a.txt");
             wait_for(
@@ -4256,7 +4259,10 @@ mod tests {
             rt.pointer_down(x, y);
             rt.pointer_move(x + 30.0, y);
             let _ = rt.frame(0.016);
-            assert!(rt.is_app_dragging(), "the drag starts on the first press");
+            assert!(
+                rt.state.drag.manual.as_ref().is_some_and(|m| m.active),
+                "the drag starts on the first press"
+            );
             assert!(rt.state.drag.dragging.contains(&file));
             assert_eq!(rt.state.active_pane_id(), Some(second));
             rt.pointer_up(2.0, 2.0);
@@ -4511,7 +4517,7 @@ mod tests {
                     let end = if band { (x + 12.0, y + 40.0) } else { (x, y) };
                     rt.pointer_move(end.0, end.1);
                     let _ = rt.frame(4.1);
-                    if rt.is_app_dragging() {
+                    if rt.state.drag.manual.as_ref().is_some_and(|m| m.active) {
                         // The point fell on a tile: only the click applies.
                         assert_eq!(mode, ViewMode::Grid);
                         continue;
@@ -4592,7 +4598,10 @@ mod tests {
                 let _ = rt.frame(1.0);
                 rt.pointer_move(to.0, to.1);
                 let _ = rt.frame(1.1);
-                assert!(!rt.is_app_dragging(), "{mode:?}: a band, not a move");
+                assert!(
+                    !rt.state.drag.manual.as_ref().is_some_and(|m| m.active),
+                    "{mode:?}: a band, not a move"
+                );
                 assert_eq!(rt.state.active_pane_id(), Some(first), "not mid-gesture");
                 let _ = rect(&rt, format!("pane/{}/{kind}/marquee", second.0));
                 rt.pointer_up(to.0, to.1);
@@ -4684,7 +4693,10 @@ mod tests {
                 rt.pointer_down(x, y);
                 rt.pointer_move(x + 40.0, y + row[3] * 2.0);
                 let _ = rt.frame(1.0);
-                assert!(rt.is_app_dragging(), "{mode:?}: the row body drags");
+                assert!(
+                    rt.state.drag.manual.as_ref().is_some_and(|m| m.active),
+                    "{mode:?}: the row body drags"
+                );
                 assert!(rt.state.drag.dragging.contains(&path(2)), "{mode:?}");
                 rt.pointer_up(2.0, 2.0);
                 let _ = rt.frame(1.1);
@@ -4732,7 +4744,10 @@ mod tests {
                 rt.pointer_down(x, y);
                 rt.pointer_move(x + 30.0, y);
                 let _ = rt.frame(1.4);
-                assert!(rt.is_app_dragging(), "{mode:?}");
+                assert!(
+                    rt.state.drag.manual.as_ref().is_some_and(|m| m.active),
+                    "{mode:?}"
+                );
                 assert!(rt.state.drag.dragging.contains(&path(6)));
             }
         });
@@ -4756,7 +4771,7 @@ mod tests {
             rt.pointer_down(x, y);
             rt.pointer_move(x + 40.0, y + row[3] * 3.0);
             let _ = rt.frame(1.0);
-            assert!(rt.is_app_dragging());
+            assert!(rt.state.drag.manual.as_ref().is_some_and(|m| m.active));
             assert!(rt.state.drag.dragging.contains(&path(2)));
             assert!(rt.state.drag.dragging.contains(&path(3)));
             rt.pointer_up(2.0, 2.0);
@@ -5047,7 +5062,7 @@ mod tests {
             rt.pointer_down(x, y);
             rt.pointer_move(x + 30.0, y);
             let _ = rt.frame(8.0);
-            assert!(rt.is_app_dragging());
+            assert!(rt.state.drag.manual.as_ref().is_some_and(|m| m.active));
             assert!(rt.state.drag.dragging.contains(&dirs[1].join("p000.png")));
             rt.pointer_up(2.0, 2.0);
         });
@@ -5285,7 +5300,7 @@ mod tests {
             rt.pointer_down(from.0, from.1);
             rt.pointer_move(from.0 - 20.0, from.1);
             let _ = rt.frame(0.1);
-            assert!(rt.is_app_dragging());
+            assert!(rt.state.drag.manual.as_ref().is_some_and(|m| m.active));
             rt.pointer_move(to.0, to.1);
             let _ = rt.frame(0.1);
             assert_eq!(rt.state.drag.target.as_deref(), Some(&*other));

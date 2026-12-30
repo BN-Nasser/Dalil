@@ -3246,6 +3246,13 @@ impl AppState {
     }
 
     pub fn set_view_mode(&mut self, mode: ToolbarViewMode) {
+        let keep = match mode {
+            ToolbarViewMode::Details => "details/anchor/",
+            ToolbarViewMode::List | ToolbarViewMode::Columns => "list/anchor/",
+            ToolbarViewMode::Icons => "grid/anchor/",
+            ToolbarViewMode::Photos => "photo/",
+        };
+        crate::files_drag::clear_folder_rects_except(self, keep);
         let Some(pane_id) = self.active_pane_id() else {
             return;
         };
@@ -3461,28 +3468,6 @@ impl FilesHost for AppState {
         })
     }
 
-    fn drag_hover_target(
-        &mut self,
-        target: &Path,
-        anchor: &str,
-        parent_level: Option<usize>,
-        spring: bool,
-        over: bool,
-        tx: &mut Tx,
-    ) {
-        crate::files_drag::hover(self, target, anchor, parent_level, spring, over, tx);
-    }
-
-    fn drag_drop_target(
-        &mut self,
-        payload: &crate::files_drag::FileDrag,
-        target: &Path,
-        copy: bool,
-        _tx: &mut Tx,
-    ) {
-        crate::files_drag::drop_on_target(self, payload, target, copy);
-    }
-
     fn clicked(&mut self, path: &Path, tx: &mut Tx) {
         let Some((pane, clicked, at)) = self.inactive_click.take() else {
             return;
@@ -3530,15 +3515,6 @@ impl FilesHost for AppState {
         self.preview.text_for(entry)
     }
 
-    fn drag_session_started(&mut self, payload: &crate::files_drag::FileDrag, tx: &mut Tx) {
-        crate::files_drag::start_drag(self, payload, tx);
-    }
-
-    fn drag_session_ended(&mut self, _outcome: rune::PayloadDragOutcome, tx: &mut Tx) {
-        crate::files_drag::end_drag(self);
-        tx.animated();
-    }
-
     fn note_cascade_anchor(&mut self, key: &str, rect: [f32; 4]) {
         self.drag.anchor_rects.insert(key.to_owned(), rect);
     }
@@ -3551,6 +3527,32 @@ impl FilesHost for AppState {
             width += 8.0 + self.shell.inspector_width;
         }
         self.drag.window_w = width;
+    }
+
+    fn manual_drag_down(
+        &mut self,
+        payload: Option<crate::files_drag::FileDrag>,
+        point: (f32, f32),
+    ) {
+        crate::files_drag::manual_down(self, payload, point);
+    }
+
+    fn manual_drag_move(&mut self, point: (f32, f32), tx: &mut Tx) {
+        crate::files_drag::manual_move(self, point, tx);
+    }
+
+    fn manual_drag_up(&mut self, point: (f32, f32), copy: bool, tx: &mut Tx) {
+        crate::files_drag::manual_up(self, point, copy, tx);
+    }
+
+    fn note_drop_rect(
+        &mut self,
+        key: String,
+        rect: [f32; 4],
+        action: crate::files_drag::DropAction,
+        priority: i32,
+    ) {
+        crate::files_drag::note_drop_rect(self, key, rect, action, priority);
     }
 
     fn folder_size(&self, path: &Path) -> Option<String> {

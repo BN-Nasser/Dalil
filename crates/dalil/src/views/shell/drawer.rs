@@ -1,17 +1,14 @@
 //! The drawer at the bottom of the window: files gathered from any folder, waiting to
 //! be copied or moved together. The model and the rules live in [`crate::drawer`].
 
-use dalil_core::{FileEntry, OpKind};
-use rune::{
-    Curve, DragOutcome, Easing, Edge, PayloadHover, PointerEvent, Shape, ShapeGradient, Transition,
-    canvas_with,
-};
+use dalil_core::OpKind;
+use rune::{Curve, Easing, Edge, Shape, ShapeGradient, Transition, canvas_with};
 
 use super::keys::focus_file_view;
 use super::layout::text_button;
 use super::*;
 use crate::drawer::remove_key;
-use crate::files_drag::{self, FileDrag};
+use crate::files_drag;
 use crate::views::icon_button;
 
 /// The drawer's front, with the handle and the actions.
@@ -72,20 +69,13 @@ pub(super) fn view(s: &AppState, appearance: theme::Appearance) -> El {
         // With the keyboard here Delete must not reach the selected files.
         .on_key(|_: &mut AppState, ev: &KeyEvent, _: &mut Tx| {
             matches!(ev.key, Key::Delete) && !ev.mods.cmd
-        })
-        .accepts_payload(|_: &AppState, payload: &rune::DragPayload| {
-            crate::drawer::accepts_payload(payload)
-        })
-        .on_payload_hover(|s: &mut AppState, hover: &PayloadHover, _: &mut Tx| {
-            crate::drawer::hover(s, hover.over());
-        })
-        .on_payload_drop(
-            |s: &mut AppState, payload: &rune::DragPayload, _: PointerEvent, tx: &mut Tx| {
-                if let Some(drag) = payload.downcast_ref::<FileDrag>() {
-                    crate::drawer::drop_here(s, drag, tx);
-                }
-            },
-        );
+        });
+    drawer = files_drag::manual_target(
+        drawer,
+        "drop/drawer".into(),
+        files_drag::DropAction::Drawer,
+        20,
+    );
     // In a translucent window the inside and the front paint their own fill, so that no
     // two of them add up.
     if !theme::custom().translucent() {
@@ -438,34 +428,8 @@ fn summary(s: &AppState, appearance: theme::Appearance) -> El {
 
 /// Makes `el` the handle that takes every item out of the drawer.
 fn drag_source(el: El) -> El {
-    el.on_drag_payload(|s: &AppState| s.drawer.drag().map(rune::DragPayload::new))
-        .drag_preview(|s: &AppState| match s.drawer.drag() {
-            Some(drag) => {
-                let entries: Vec<&FileEntry> =
-                    s.drawer.items.iter().map(|item| &item.entry).collect();
-                files::stacked_drag_preview(s, &drag, &entries)
-            }
-            None => rune::el(),
-        })
-        // The sources stay in their listings: they may be anywhere, and a drop may
-        // copy them.
-        .on_payload_drag_start(|s: &mut AppState, _, _| {
-            s.folder_highlights.clear_hover();
-        })
-        .on_payload_drag_end(|s: &mut AppState, _, tx| {
-            files_drag::end_drag(s);
-            tx.animated();
-        })
-        .drag_out(|s: &AppState| {
-            let mut item = rune::DragItem::new();
-            for source in s.drawer.drag()?.sources {
-                item = item.file(source);
-            }
-            Some(item.within_app())
-        })
-        .on_drag_end(|s: &mut AppState, outcome: DragOutcome, _: &mut Tx| {
-            crate::drawer::taken_out(s, matches!(outcome, DragOutcome::Moved));
-        })
+    // Manual drag (see files_drag): Rune payload drags die on Wayland.
+    files_drag::manual_source(el, |s: &AppState| s.drawer.drag())
 }
 
 /// Takes one item out and leaves the keyboard on the item that follows it.
@@ -490,29 +454,19 @@ fn take_out(s: &mut AppState, path: &Path, tx: &mut Tx) {
 /// Lets the drawer's items be dropped on the background of the active pane, which
 /// takes no drag of its own rows.
 pub(super) fn pane_target(s: &AppState, content: El, dir: PathBuf, p: &theme::Palette) -> El {
-    let accept_dir = dir.clone();
-    let hover_dir = dir.clone();
-    let from_drawer = |payload: &rune::DragPayload| {
-        payload
-            .downcast_ref::<FileDrag>()
-            .is_some_and(|drag| drag.from_drawer)
-    };
     let is_target = s.drag.target.as_deref() == Some(dir.as_path());
-    let content = content
-        .accepts_payload(move |_: &AppState, payload: &rune::DragPayload| {
-            from_drawer(payload) && files_drag::accepts_payload(payload, &accept_dir)
-        })
-        .on_payload_hover(move |s: &mut AppState, hover: &PayloadHover, _: &mut Tx| {
-            crate::drawer::hover_pane(s, &hover_dir, hover.over());
-        })
-        .on_payload_drop(
-            move |s: &mut AppState, payload: &rune::DragPayload, _: PointerEvent, tx: &mut Tx| {
-                if let Some(drag) = payload.downcast_ref::<FileDrag>() {
-                    let mods = tx.mods();
-                    files_drag::drop_on_target(s, drag, &dir, mods.ctrl || mods.cmd);
-                }
-            },
-        );
+    let anchor = format!("pane/background/{}", dir.display());
+    let content = files_drag::manual_target(
+        content,
+        format!("drop/{anchor}"),
+        files_drag::DropAction::Folder {
+            path: dir,
+            anchor,
+            parent_level: None,
+            spring: false,
+        },
+        1,
+    );
     if is_target {
         content.border(1.0, p.accent.ink())
     } else {

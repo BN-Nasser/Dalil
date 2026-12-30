@@ -2238,6 +2238,10 @@ pub(super) fn focus_active_tab(state: &AppState, tx: &mut Tx) {
 /// Focus is handed back explicitly for surfaces that are keyed by state rather than
 /// by an element trigger (dialogs, the search panel), so Escape never drops it.
 pub(super) fn dismiss_transients(state: &mut AppState, tx: &mut Tx) -> bool {
+    if state.drag.manual.as_ref().is_some_and(|m| m.active) {
+        crate::files_drag::manual_cancel(state);
+        return true;
+    }
     if state.bookmarks.dismiss_dialog() {
         return true;
     }

@@ -274,12 +274,23 @@ pub fn is_trash_path(path: &Path) -> bool {
             .is_some_and(|dir| path.starts_with(PathBuf::from(dir).join("Trash")))
 }
 
+#[allow(dead_code)] // exercised by tests; manual drag uses accepts_sources
 /// Whether the drawer takes this payload: a drag from the file views with at least
 /// one item outside the Trash.
 pub fn accepts_payload(payload: &rune::DragPayload) -> bool {
     payload
         .downcast_ref::<FileDrag>()
-        .is_some_and(|drag| !drag.from_drawer && drag.sources.iter().any(|p| !is_trash_path(p)))
+        .is_some_and(|drag| !drag.from_drawer && accepts_sources(&drag.sources))
+}
+
+/// Whether the drawer takes these sources (manual-drag hit test).
+pub fn accepts_sources(sources: &[PathBuf]) -> bool {
+    sources.iter().any(|p| !is_trash_path(p))
+}
+
+/// Manual-drag hover over the drawer.
+pub fn set_drop_hover(state: &mut AppState, over: bool) {
+    hover(state, over);
 }
 
 /// Whether dropping the drawer's items into `target` is meaningful. Items already
@@ -445,6 +456,7 @@ pub fn on_op_finished(state: &mut AppState, outcome: &OpOutcome) {
     request(state, Task::Settle { sources });
 }
 
+#[allow(dead_code)] // drag-out to other apps is not wired while manual drag runs in-app
 /// A drag to another application ended. Only a move can take the files away.
 pub fn taken_out(state: &mut AppState, moved: bool) {
     if moved {
@@ -473,21 +485,6 @@ pub fn hover(state: &mut AppState, over: bool) {
         state.drag.target = None;
         files_drag::sync_hover(state);
     }
-}
-
-/// The drawer's items entered or left the background of the active pane. Unlike
-/// [`files_drag::hover`] this keeps the open panels: the pointer crosses the
-/// background on its way from a folder to its panel.
-pub fn hover_pane(state: &mut AppState, dir: &Path, over: bool) {
-    let here = state.drag.target.as_deref() == Some(dir);
-    if over == here {
-        return;
-    }
-    state.drag.target = over.then(|| dir.to_path_buf());
-    if over {
-        state.drag.pending = None;
-    }
-    files_drag::sync_hover(state);
 }
 
 fn request(state: &mut AppState, task: Task) {

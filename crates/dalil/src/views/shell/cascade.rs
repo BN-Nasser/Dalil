@@ -5,13 +5,10 @@
 //! in-app payload drop targets; the actual state transitions live in [`crate::files_drag`].
 
 use dalil_core::FileEntry;
-use rune::{
-    Align, Curve, Easing, El, PayloadHover, PointerEvent, ScrollSpec, Side, Transition, Tx, col,
-    row,
-};
+use rune::{Align, Curve, Easing, El, ScrollSpec, Side, Transition, col, row};
 
 use super::{Ink, glyph, icons, txt};
-use crate::files_drag::{self, CascadeEntries, CascadeLevel, FileDrag};
+use crate::files_drag::{self, CascadeEntries, CascadeLevel};
 use crate::i18n::t;
 use crate::state::AppState;
 use crate::theme::{self, TYPE_MICRO, TYPE_SMALL};
@@ -117,11 +114,6 @@ fn panel(
     let p = appearance.palette();
     let is_target = s.drag.target.as_deref() == Some(cascade.dir.as_path());
 
-    let accept_dir = cascade.dir.clone();
-    let hover_dir = cascade.dir.clone();
-    let hover_anchor = cascade.anchor.clone();
-    let drop_dir = cascade.dir.clone();
-
     let mut panel = col()
         .key(cascade.key.clone())
         .w(files_drag::PANEL_WIDTH)
@@ -138,47 +130,22 @@ fn panel(
                 p.border.ink()
             },
         )
-        // Keep the full clearance even when anchored_fit flips the panel.
-        // Fade the surface in place while the listing settles inside it.
         .transition(Transition::opacity())
         .transition_motion(
             Curve::tween(0.18, Easing::EASE_OUT),
             Curve::tween(0.12, Easing::EASE_IN),
-        )
-        .accepts_payload(move |_s: &AppState, payload: &rune::DragPayload| {
-            files_drag::accepts_payload(payload, &accept_dir)
-        })
-        .on_payload_hover(move |s: &mut AppState, hover: &PayloadHover, tx: &mut Tx| {
-            files_drag::hover(
-                s,
-                &hover_dir,
-                &hover_anchor,
-                Some(level),
-                false,
-                hover.over(),
-                tx,
-            );
-            // Track where in this listing the drop would land, so the gap can
-            // push the rows below it down while the drag hovers here.
-            if hover.over()
-                && let Some(point) = hover.point()
-            {
-                let label = hover
-                    .downcast_ref::<FileDrag>()
-                    .map(|drag| drag.label())
-                    .unwrap_or_default();
-                files_drag::hover_insert(s, level, point.y, &label);
-            }
-        })
-        .on_payload_drop(
-            move |s: &mut AppState, payload: &rune::DragPayload, _: PointerEvent, tx: &mut Tx| {
-                let Some(drag) = payload.downcast_ref::<FileDrag>() else {
-                    return;
-                };
-                let mods = tx.mods();
-                files_drag::drop_on_target(s, drag, &drop_dir, mods.ctrl || mods.cmd);
-            },
         );
+    panel = files_drag::manual_target(
+        panel,
+        format!("drop/cascade/{level}/panel"),
+        files_drag::DropAction::Folder {
+            path: cascade.dir.clone(),
+            anchor: cascade.anchor.clone(),
+            parent_level: Some(level),
+            spring: false,
+        },
+        30,
+    );
 
     // Placement: absolute chain position when known; the anchored fallback
     // (which flips per panel when its side has no room) only covers the
@@ -347,29 +314,18 @@ fn entry_row(
     if is_dir {
         item = item.child(glyph(&icons::CHEVRON_RIGHT, 10.0, p.text_muted.ink()));
 
-        let accept_path = entry.path.clone();
-        let hover_path = entry.path.clone();
-        let drop_path = entry.path.clone();
         let anchor = row_key;
-        item = item
-            .accepts_payload(move |_s: &AppState, payload: &rune::DragPayload| {
-                files_drag::accepts_payload(payload, &accept_path)
-            })
-            .on_payload_hover(move |s: &mut AppState, hover: &PayloadHover, tx: &mut Tx| {
-                files_drag::hover(s, &hover_path, &anchor, Some(level), true, hover.over(), tx);
-            })
-            .on_payload_drop(
-                move |s: &mut AppState,
-                      payload: &rune::DragPayload,
-                      _: PointerEvent,
-                      tx: &mut Tx| {
-                    let Some(drag) = payload.downcast_ref::<FileDrag>() else {
-                        return;
-                    };
-                    let mods = tx.mods();
-                    files_drag::drop_on_target(s, drag, &drop_path, mods.ctrl || mods.cmd);
-                },
-            );
+        item = files_drag::manual_target(
+            item,
+            format!("drop/{anchor}"),
+            files_drag::DropAction::Folder {
+                path: entry.path.clone(),
+                anchor,
+                parent_level: Some(level),
+                spring: true,
+            },
+            40,
+        );
     }
     item
 }

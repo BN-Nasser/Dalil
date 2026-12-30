@@ -195,6 +195,23 @@ pub fn view(s: &AppState, m: &ShellView) -> El {
     for cascade_panel in cascade::panels(s, appearance) {
         root = root.child(cascade_panel);
     }
+    // Manual-drag preview: the fanned stack (with count badge) follows the
+    // pointer, like Ubuntu Files. Drawn by Dalil because Rune's payload
+    // drag preview never survives on Wayland.
+    if let Some(manual) = &s.drag.manual
+        && manual.active
+    {
+        let preview = files::manual_drag_preview(s, &manual.payload);
+        root = root.child(
+            el().key("manual-drag-preview")
+                .absolute(manual.point.0 - 33.0, manual.point.1 - 30.0)
+                .size(66.0, 60.0)
+                .opacity(0.92)
+                .paint_order(50)
+                .a11y_hidden()
+                .child(preview),
+        );
+    }
     if s.clean.open {
         root = root.child(clean::view(s, appearance));
     }
@@ -720,36 +737,23 @@ pub(super) fn pane_content(
         content = drawer::pane_target(s, content, dir, &p);
     }
     if let Some(dir) = inactive_drop_dir {
-        let accept_dir = dir.clone();
-        let hover_dir = dir.clone();
-        let drop_dir = dir;
         let anchor = format!("pane/{}/content", pane.id);
         let id = pane.id;
-        content = content
-            .on_press(move |s: &mut AppState, tx: &mut Tx| {
-                tx.animated();
-                activate_pane(s, id);
-            })
-            .accepts_payload(move |_s: &AppState, payload: &rune::DragPayload| {
-                crate::files_drag::accepts_payload(payload, &accept_dir)
-            })
-            .on_payload_hover(
-                move |s: &mut AppState, hover: &rune::PayloadHover, tx: &mut Tx| {
-                    crate::files_drag::hover(s, &hover_dir, &anchor, None, false, hover.over(), tx);
-                },
-            )
-            .on_payload_drop(
-                move |s: &mut AppState,
-                      payload: &rune::DragPayload,
-                      _: rune::PointerEvent,
-                      tx: &mut Tx| {
-                    let Some(drag) = payload.downcast_ref::<crate::files_drag::FileDrag>() else {
-                        return;
-                    };
-                    let mods = tx.mods();
-                    crate::files_drag::drop_on_target(s, drag, &drop_dir, mods.ctrl || mods.cmd);
-                },
-            );
+        content = content.on_press(move |s: &mut AppState, tx: &mut Tx| {
+            tx.animated();
+            activate_pane(s, id);
+        });
+        content = crate::files_drag::manual_target(
+            content,
+            format!("drop/{anchor}"),
+            crate::files_drag::DropAction::Folder {
+                path: dir,
+                anchor,
+                parent_level: None,
+                spring: false,
+            },
+            1,
+        );
     }
     content
 }
@@ -1224,33 +1228,9 @@ fn inactive_entry_icon(
 /// Makes a row of `pane` draggable, whichever pane has the keyboard.
 pub(crate) fn pane_drag_source(el: El, pane: dalil_core::PaneId, path: &std::path::Path) -> El {
     let payload_path = path.to_path_buf();
-    let preview_path = path.to_path_buf();
-    let out_path = path.to_path_buf();
-    let payload = move |s: &AppState, path: &std::path::Path| {
-        files::FilesHost::file_drag_payload(s.files.get(&pane)?, path)
-    };
-    el.on_drag_payload(move |s: &AppState| payload(s, &payload_path).map(rune::DragPayload::new))
-        .drag_preview(move |s: &AppState| match s.files.get(&pane) {
-            Some(files) => files::drag_preview_pill(files, &preview_path),
-            None => rune::el(),
-        })
-        .on_payload_drag_start(|s: &mut AppState, payload, tx| {
-            if let Some(drag) = payload.downcast_ref::<crate::files_drag::FileDrag>() {
-                crate::files_drag::start_drag(s, drag, tx);
-            }
-        })
-        .on_payload_drag_end(|s: &mut AppState, _outcome, tx| {
-            crate::files_drag::end_drag(s);
-            tx.animated();
-        })
-        .drag_out(move |s: &AppState| {
-            let drag = payload(s, &out_path)?;
-            let mut item = rune::DragItem::new();
-            for source in drag.sources {
-                item = item.file(source);
-            }
-            Some(item.within_app())
-        })
+    crate::files_drag::manual_source(el, move |s: &AppState| {
+        files::FilesHost::file_drag_payload(s.files.get(&pane)?, &payload_path)
+    })
 }
 
 fn inactive_grid_tile(
@@ -1320,43 +1300,18 @@ fn inactive_grid_tile(
         tile = tile.fill(p.accent_muted.ink()).border(1.0, p.accent.ink());
     }
     if entry.kind.is_dir() {
-        let accept_dir = entry.path.clone();
-        let hover_dir = entry.path.clone();
-        let drop_dir = entry.path.clone();
         let anchor_key = format!("grid/anchor/{}", entry.path.display());
-        let layout_anchor = anchor_key.clone();
-        tile = tile
-            .on_layout(move |s: &mut AppState, rect: [f32; 4]| {
-                s.drag.anchor_rects.insert(layout_anchor.clone(), rect);
-            })
-            .accepts_payload(move |_s: &AppState, payload: &rune::DragPayload| {
-                crate::files_drag::accepts_payload(payload, &accept_dir)
-            })
-            .on_payload_hover(
-                move |s: &mut AppState, hover: &rune::PayloadHover, tx: &mut Tx| {
-                    crate::files_drag::hover(
-                        s,
-                        &hover_dir,
-                        &anchor_key,
-                        None,
-                        true,
-                        hover.over(),
-                        tx,
-                    );
-                },
-            )
-            .on_payload_drop(
-                move |s: &mut AppState,
-                      payload: &rune::DragPayload,
-                      _: rune::PointerEvent,
-                      tx: &mut Tx| {
-                    let Some(drag) = payload.downcast_ref::<crate::files_drag::FileDrag>() else {
-                        return;
-                    };
-                    let mods = tx.mods();
-                    crate::files_drag::drop_on_target(s, drag, &drop_dir, mods.ctrl || mods.cmd);
-                },
-            );
+        tile = crate::files_drag::manual_target(
+            tile,
+            format!("drop/{anchor_key}"),
+            crate::files_drag::DropAction::Folder {
+                path: entry.path.clone(),
+                anchor: anchor_key,
+                parent_level: None,
+                spring: true,
+            },
+            10,
+        );
     }
     if cut {
         tile = tile.opacity(theme::OPACITY_MUTED);
@@ -1488,43 +1443,18 @@ pub(super) fn inactive_row(
         line = line.fill(p.accent_muted.ink()).border(1.0, p.accent.ink());
     }
     if entry.kind.is_dir() {
-        let accept_dir = entry.path.clone();
-        let hover_dir = entry.path.clone();
-        let drop_dir = entry.path.clone();
         let anchor_key = format!("details/anchor/{}", entry.path.display());
-        let layout_anchor = anchor_key.clone();
-        line = line
-            .on_layout(move |s: &mut AppState, rect: [f32; 4]| {
-                s.drag.anchor_rects.insert(layout_anchor.clone(), rect);
-            })
-            .accepts_payload(move |_s: &AppState, payload: &rune::DragPayload| {
-                crate::files_drag::accepts_payload(payload, &accept_dir)
-            })
-            .on_payload_hover(
-                move |s: &mut AppState, hover: &rune::PayloadHover, tx: &mut Tx| {
-                    crate::files_drag::hover(
-                        s,
-                        &hover_dir,
-                        &anchor_key,
-                        None,
-                        true,
-                        hover.over(),
-                        tx,
-                    );
-                },
-            )
-            .on_payload_drop(
-                move |s: &mut AppState,
-                      payload: &rune::DragPayload,
-                      _: rune::PointerEvent,
-                      tx: &mut Tx| {
-                    let Some(drag) = payload.downcast_ref::<crate::files_drag::FileDrag>() else {
-                        return;
-                    };
-                    let mods = tx.mods();
-                    crate::files_drag::drop_on_target(s, drag, &drop_dir, mods.ctrl || mods.cmd);
-                },
-            );
+        line = crate::files_drag::manual_target(
+            line,
+            format!("drop/{anchor_key}"),
+            crate::files_drag::DropAction::Folder {
+                path: entry.path.clone(),
+                anchor: anchor_key,
+                parent_level: None,
+                spring: true,
+            },
+            10,
+        );
     }
     if cut {
         line = line.opacity(theme::OPACITY_MUTED);

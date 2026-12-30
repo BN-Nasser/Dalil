@@ -189,7 +189,10 @@ fn grab(rt: &mut Window, key: &str) {
     rt.pointer_down(x, y);
     rt.pointer_move(x + 30.0, y);
     let _ = rt.frame(0.016);
-    assert!(rt.is_app_dragging(), "{key} starts a drag");
+    assert!(
+        rt.state.drag.manual.as_ref().is_some_and(|m| m.active),
+        "{key} starts a drag"
+    );
 }
 
 fn release_at(rt: &mut Window, (x, y): (f32, f32)) {
@@ -197,7 +200,7 @@ fn release_at(rt: &mut Window, (x, y): (f32, f32)) {
     let _ = rt.frame(0.016);
     rt.pointer_up(x, y);
     let _ = rt.frame(0.016);
-    assert!(!rt.is_app_dragging());
+    assert!(!rt.state.drag.manual.as_ref().is_some_and(|m| m.active));
 }
 
 fn shown(rt: &Window) -> bool {

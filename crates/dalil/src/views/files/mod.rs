@@ -629,45 +629,6 @@ pub trait FilesHost: 'static {
         })
     }
 
-    /// A payload drag hovered a target. `parent_level` is `None` outside the cascade;
-    /// `spring` distinguishes folder rows (which open a child panel) from backgrounds.
-    fn drag_hover_target(
-        &mut self,
-        target: &Path,
-        _anchor: &str,
-        _parent_level: Option<usize>,
-        _spring: bool,
-        over: bool,
-        _tx: &mut Tx,
-    ) {
-        let hovered = &mut self.files_mut().drag.hovered;
-        if over {
-            *hovered = Some(target.to_path_buf());
-        } else if hovered.as_deref() == Some(target) {
-            *hovered = None;
-        }
-    }
-
-    /// A payload was dropped on `target`.
-    fn drag_drop_target(
-        &mut self,
-        _payload: &crate::files_drag::FileDrag,
-        _target: &Path,
-        _copy: bool,
-        _tx: &mut Tx,
-    ) {
-    }
-
-    /// An in-app payload drag started from a row.
-    fn drag_session_started(&mut self, payload: &crate::files_drag::FileDrag, _tx: &mut Tx) {
-        self.files_mut().drag.dragging = payload.sources.iter().cloned().collect();
-    }
-
-    /// The active payload drag finished (dropped, cancelled, escaped or handed off).
-    fn drag_session_ended(&mut self, _outcome: rune::PayloadDragOutcome, _tx: &mut Tx) {
-        self.files_mut().drag.dragging.clear();
-    }
-
     /// A folder row's cascade anchor element laid out at `rect` (window
     /// points). The host remembers it so the first cascade panel can decide
     /// whether to open right or left of the screen fraction it sits in.
@@ -677,6 +638,27 @@ pub trait FilesHost: 'static {
     /// derives the window width from it (plus inspector when open) for the
     /// cascade's first-panel side decision.
     fn note_cascade_viewport(&mut self, _rect: [f32; 4]) {}
+
+    /// Manual (pointer-event) drag: press on a source. Rune's payload drag
+    /// is cancelled a frame after starting on Wayland, so the host runs the
+    /// drag itself and hit-tests registered drop rectangles.
+    fn manual_drag_down(
+        &mut self,
+        _payload: Option<crate::files_drag::FileDrag>,
+        _point: (f32, f32),
+    ) {
+    }
+    fn manual_drag_move(&mut self, _point: (f32, f32), _tx: &mut Tx) {}
+    fn manual_drag_up(&mut self, _point: (f32, f32), _copy: bool, _tx: &mut Tx) {}
+    /// A drop target element laid out at `rect` (window points).
+    fn note_drop_rect(
+        &mut self,
+        _key: String,
+        _rect: [f32; 4],
+        _action: crate::files_drag::DropAction,
+        _priority: i32,
+    ) {
+    }
 }
 
 /// One action a file view asked the host to perform.
@@ -1795,27 +1777,29 @@ pub(crate) fn attach_entry_drag<S: FilesHost>(el: El, path: &Path) -> El {
 
 fn attach_drag<S: FilesHost>(
     el: El,
-    path: &Path,
+    _path: &Path,
     payload: impl Fn(&S) -> Option<crate::files_drag::FileDrag> + Clone + 'static,
 ) -> El {
-    let preview_path = path.to_path_buf();
-    let out = payload.clone();
-    el.on_drag_payload(move |s: &S| payload(s).map(rune::DragPayload::new))
-        .drag_preview(move |s: &S| drag_preview_pill(s, &preview_path))
-        .on_payload_drag_start(|s: &mut S, payload, tx| {
-            if let Some(drag) = payload.downcast_ref::<crate::files_drag::FileDrag>() {
-                s.drag_session_started(drag, tx);
+    // Manual pointer-event drag, not Rune's payload drag: a payload drag is
+    // cancelled a frame after it starts on Wayland (verified with a minimal
+    // Rune app under Weston; Mohamed hit the same on GNOME), so files could
+    // not be dragged at all there. `on_drag` events do arrive on Wayland,
+    // and the host hit-tests registered drop rectangles, draws the preview
+    // stack itself, and runs the same drop logic.
+    el.on_drag(move |s: &mut S, d, tx| {
+        let point = (d.window[0], d.window[1]);
+        match d.phase {
+            rune::Phase::Down => {
+                let payload = payload(s);
+                s.manual_drag_down(payload, point);
             }
-        })
-        .on_payload_drag_end(|s: &mut S, outcome, tx| s.drag_session_ended(outcome, tx))
-        .drag_out(move |s: &S| {
-            let drag = out(s)?;
-            let mut item = rune::DragItem::new();
-            for source in drag.sources {
-                item = item.file(source);
+            rune::Phase::Move => s.manual_drag_move(point, tx),
+            rune::Phase::Up => {
+                let mods = tx.mods();
+                s.manual_drag_up(point, mods.ctrl || mods.cmd, tx);
             }
-            Some(item.within_app())
-        })
+        }
+    })
 }
 
 /// A click on the row of `path`: moves the selection, then tells the host.
@@ -1880,6 +1864,13 @@ pub(crate) fn attach_row_drag<S: FilesHost>(
     attach_drag_source::<S>(el, path)
 }
 
+/// Preview stack for a manual drag, from its exact payload.
+pub(crate) fn manual_drag_preview<S: FilesHost>(s: &S, drag: &crate::files_drag::FileDrag) -> El {
+    let entries: Vec<&FileEntry> = s.source_entries().iter().collect();
+    stacked_drag_preview(s, drag, &entries)
+}
+
+#[cfg(test)]
 pub(crate) fn drag_preview_pill<S: FilesHost>(s: &S, path: &Path) -> El {
     let drag = s
         .file_drag_payload(path)
@@ -2017,31 +2008,28 @@ pub(crate) fn attach_dir_drop<S: FilesHost>(
     parent_level: Option<usize>,
     spring: bool,
 ) -> El {
-    let accept_target = path.to_path_buf();
-    let hover_target = path.to_path_buf();
-    let drop_target = path.to_path_buf();
-    el.accepts_payload(move |_s: &S, payload: &rune::DragPayload| {
-        crate::files_drag::accepts_payload(payload, &accept_target)
+    // Manual-drag drop rectangle (see `attach_drag`): folder rows/tiles
+    // outrank pane backgrounds; spring targets are rows, plain ones are
+    // backgrounds.
+    let key = format!("drop/{anchor}");
+    let action = crate::files_drag::DropAction::Folder {
+        path: path.to_path_buf(),
+        anchor,
+        parent_level,
+        spring,
+    };
+    let priority = if spring { 10 } else { 1 };
+    el.on_layout(move |s: &mut S, rect: [f32; 4]| {
+        if let crate::files_drag::DropAction::Folder {
+            anchor,
+            spring: true,
+            ..
+        } = &action
+        {
+            s.note_cascade_anchor(anchor, rect);
+        }
+        s.note_drop_rect(key.clone(), rect, action.clone(), priority);
     })
-    .on_payload_hover(move |s: &mut S, hover: &rune::PayloadHover, tx: &mut Tx| {
-        s.drag_hover_target(
-            &hover_target,
-            &anchor,
-            parent_level,
-            spring,
-            hover.over(),
-            tx,
-        );
-    })
-    .on_payload_drop(
-        move |s: &mut S, payload: &rune::DragPayload, _point: rune::PointerEvent, tx: &mut Tx| {
-            let Some(drag) = payload.downcast_ref::<crate::files_drag::FileDrag>() else {
-                return;
-            };
-            let mods = tx.mods();
-            s.drag_drop_target(drag, &drop_target, mods.ctrl || mods.cmd, tx);
-        },
-    )
 }
 
 /// Runs one key event through the shared navigation model and reveals the cursor.

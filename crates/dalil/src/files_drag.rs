@@ -21,7 +21,7 @@ use crate::state::AppState;
 use crate::views::files::FilesHost;
 
 /// Time the pointer must stay on a folder row before its cascade panel opens.
-pub const SPRING_DELAY: Duration = Duration::from_millis(75);
+pub const SPRING_DELAY: Duration = Duration::from_millis(450);
 
 /// Maximum number of nested cascade panels.
 pub const MAX_DEPTH: usize = 8;
@@ -134,9 +134,61 @@ pub fn opens_left(anchor_center: f32, window_w: f32, rtl: bool) -> bool {
     }
 }
 
+/// What a registered drop rectangle does when a manual drag is released on it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DropAction {
+    /// Move/copy into a folder. `spring` opens its cascade panel on hover.
+    Folder {
+        path: PathBuf,
+        anchor: String,
+        parent_level: Option<usize>,
+        spring: bool,
+    },
+    /// Pin dragged folders into a sidebar section (raw section id).
+    PinSection { raw: String, section_id: String },
+    /// Put dragged items into the drawer.
+    Drawer,
+}
+
+/// A laid-out drop target rectangle in window points, registered by the
+/// element that draws it. Rune's payload drag is cancelled a frame after it
+/// starts on Wayland (verified with a minimal Rune app under Weston and by
+/// Mohamed on GNOME), so Dalil runs file drags itself from `on_drag`
+/// pointer events and hit-tests these rectangles instead.
+#[derive(Clone, Debug)]
+pub struct DropRect {
+    pub key: String,
+    pub rect: [f32; 4],
+    pub action: DropAction,
+    /// Higher wins when rectangles overlap (cascade panels above rows,
+    /// folder rows above pane backgrounds).
+    pub priority: i32,
+    /// Registration order; the newest rectangle wins ties, so a row that
+    /// shifted into a moved folder's old spot beats the stale rectangle.
+    pub seq: u64,
+}
+
+/// A file drag run by Dalil itself from pointer events.
+#[derive(Clone, Debug)]
+pub struct ManualDrag {
+    pub payload: FileDrag,
+    pub start: (f32, f32),
+    pub point: (f32, f32),
+    /// Past the movement threshold: preview/highlight are live.
+    pub active: bool,
+    /// Key of the drop rectangle currently hovered, if any.
+    pub hover_key: Option<String>,
+}
+
 /// Drag-and-drop UI state (active cascade, pending spring, hovered drop target).
 #[derive(Default)]
 pub struct DragCascade {
+    /// The manual (pointer-event) drag in progress, if any.
+    pub manual: Option<ManualDrag>,
+    /// Laid-out drop target rectangles, by registration key. Kept across
+    /// drags like `anchor_rects`; stale entries are overwritten on layout.
+    pub drop_rects: std::collections::HashMap<String, DropRect>,
+    pub drop_seq: u64,
     /// Folder hover waiting to open a panel.
     pub pending: Option<PendingSpring>,
     /// Open panels, outermost first.
@@ -153,8 +205,6 @@ pub struct DragCascade {
     /// across drags: an element reports its rect only when it first lays out
     /// or moves, so a dropped entry would not come back.
     pub anchor_rects: std::collections::HashMap<String, [f32; 4]>,
-    /// The last poll found no app drag behind this state.
-    orphaned: bool,
 }
 
 impl DragCascade {
@@ -169,12 +219,14 @@ impl DragCascade {
 
     /// Drops every panel, timer and hover highlight.
     pub fn clear(&mut self) {
+        self.drop_rects
+            .retain(|key, _| !key.starts_with("drop/cascade/"));
+        self.manual = None;
         self.pending = None;
         self.levels.clear();
         self.target = None;
         self.dragging.clear();
         self.insert = None;
-        self.orphaned = false;
     }
 }
 
@@ -235,16 +287,16 @@ pub fn sync_hover(state: &mut AppState) {
     }
 }
 
-/// Records the dragged sources when an in-app drag begins and temporarily omits
-/// them from the listing so remaining tiles smoothly reflow to fill their slots.
-pub fn start_drag(state: &mut AppState, payload: &FileDrag, tx: &mut Tx) {
+/// Records the dragged sources when an in-app drag begins.
+///
+/// The sources stay mounted in their listing (dimmed via `drag.dragging`):
+/// omitting them unmounts the drag source element, and Rune then cancels
+/// the drag session on the next frame — on Wayland that killed every file
+/// drag before any drop target was hovered.
+pub fn start_drag(state: &mut AppState, payload: &FileDrag, _tx: &mut Tx) {
     state.folder_highlights.clear_hover();
     state.drag.dragging = payload.sources.iter().cloned().collect();
-    for files in state.files.values_mut() {
-        files.set_omitted_paths(&payload.sources);
-    }
     sync_hover(state);
-    tx.animated();
 }
 
 /// Restores any dragged source paths that were temporarily omitted during a drag.
@@ -458,6 +510,12 @@ pub fn drop_on_target(state: &mut AppState, payload: &FileDrag, target: &Path, c
 
 /// Ends a drag session, discarding any cascade panels and highlights.
 pub fn end_drag(state: &mut AppState) {
+    // Cascade panels close with the drag; their rectangles must not
+    // shadow the next drag's targets.
+    state
+        .drag
+        .drop_rects
+        .retain(|key, _| !key.starts_with("drop/cascade/"));
     // A drag that only hovered a sidebar section (no cascade state) must
     // still drop its highlight when the session ends.
     state.shell.sidebar.drop_hover_section = None;
@@ -467,6 +525,290 @@ pub fn end_drag(state: &mut AppState) {
         restore_dragged_paths(state);
         state.drag.clear();
         sync_hover(state);
+    }
+}
+
+/// Movement (points) before a press becomes a manual drag.
+pub const MANUAL_THRESHOLD: f32 = 6.0;
+
+/// Registers/updates a drop target rectangle from an element's layout.
+pub fn note_drop_rect(
+    state: &mut AppState,
+    key: String,
+    rect: [f32; 4],
+    action: DropAction,
+    priority: i32,
+) {
+    state.drag.drop_seq += 1;
+    let seq = state.drag.drop_seq;
+    state.drag.drop_rects.insert(
+        key.clone(),
+        DropRect {
+            key,
+            rect,
+            action,
+            priority,
+            seq,
+        },
+    );
+}
+
+/// Drops folder drop rectangles from other views after a view switch:
+/// the old rows/tiles are gone, and their stale rectangles would otherwise
+/// shadow the new view's targets. Rectangles of the new view (and
+/// sidebar/drawer ones, which do not re-layout) stay.
+pub fn clear_folder_rects_except(state: &mut AppState, keep_anchor_prefix: &str) {
+    state.drag.drop_rects.retain(|_, d| match &d.action {
+        // Spring rows/tiles are view-specific; backgrounds persist.
+        DropAction::Folder {
+            anchor,
+            spring: true,
+            ..
+        } => anchor.starts_with(keep_anchor_prefix),
+        _ => true,
+    });
+}
+
+/// Whether `payload` may be dropped through `action`.
+fn action_accepts(state: &AppState, payload: &FileDrag, action: &DropAction) -> bool {
+    match action {
+        DropAction::Folder { path, .. } => {
+            if payload.from_drawer {
+                crate::drawer::can_drop_into(path, &payload.sources)
+            } else {
+                can_drop_into(path, &payload.sources)
+            }
+        }
+        DropAction::PinSection { .. } => payload.sources.iter().any(|p| {
+            state
+                .entry_kind(p)
+                .map_or_else(|| p.is_dir(), |k| k.is_dir())
+        }),
+        DropAction::Drawer => {
+            !payload.from_drawer && crate::drawer::accepts_sources(&payload.sources)
+        }
+    }
+}
+
+/// The best drop rectangle under `point` for `payload`, if any.
+fn hit_drop_rect(state: &AppState, payload: &FileDrag, point: (f32, f32)) -> Option<DropRect> {
+    state
+        .drag
+        .drop_rects
+        .values()
+        .filter(|d| {
+            point.0 >= d.rect[0]
+                && point.0 <= d.rect[0] + d.rect[2]
+                && point.1 >= d.rect[1]
+                && point.1 <= d.rect[1] + d.rect[3]
+                && action_accepts(state, payload, &d.action)
+        })
+        .max_by(|a, b| {
+            // A dragged folder over the sidebar pins into the section
+            // rather than moving into a pinned folder row inside it.
+            let score = |d: &DropRect| {
+                d.priority
+                    + if matches!(d.action, DropAction::PinSection { .. })
+                        && payload.sources.iter().any(|p| {
+                            state
+                                .entry_kind(p)
+                                .map_or_else(|| p.is_dir(), |k| k.is_dir())
+                        })
+                    {
+                        100
+                    } else {
+                        0
+                    }
+            };
+            score(a)
+                .cmp(&score(b))
+                .then_with(|| {
+                    (b.rect[2] * b.rect[3])
+                        .partial_cmp(&(a.rect[2] * a.rect[3]))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .then_with(|| a.seq.cmp(&b.seq))
+        })
+        .cloned()
+}
+
+/// Pointer pressed on a drag source: remember the payload; the drag itself
+/// starts once the pointer moves past [`MANUAL_THRESHOLD`], so plain clicks
+/// and double-clicks keep working.
+pub fn manual_down(state: &mut AppState, payload: Option<FileDrag>, point: (f32, f32)) {
+    state.drag.manual = payload.map(|payload| ManualDrag {
+        payload,
+        start: point,
+        point,
+        active: false,
+        hover_key: None,
+    });
+}
+
+/// Pointer moved during a manual drag: activate past the threshold, move the
+/// preview, and update the hovered drop target (folder highlight, spring
+/// cascade, sidebar section highlight, drawer highlight).
+pub fn manual_move(state: &mut AppState, point: (f32, f32), tx: &mut Tx) {
+    let Some(manual) = &mut state.drag.manual else {
+        return;
+    };
+    manual.point = point;
+    if !manual.active {
+        let dx = point.0 - manual.start.0;
+        let dy = point.1 - manual.start.1;
+        if dx * dx + dy * dy < MANUAL_THRESHOLD * MANUAL_THRESHOLD {
+            return;
+        }
+        manual.active = true;
+        let payload = manual.payload.clone();
+        start_drag(state, &payload, tx);
+        // The drawer slides in and source tiles dim with transitions.
+        tx.animated();
+    }
+    let payload = state.drag.manual.as_ref().expect("checked").payload.clone();
+    let hit = hit_drop_rect(state, &payload, point);
+    let hit_key = hit.as_ref().map(|d| d.key.clone());
+    let prev_key = state
+        .drag
+        .manual
+        .as_ref()
+        .expect("checked")
+        .hover_key
+        .clone();
+    if hit_key != prev_key {
+        // Leaving the previous target.
+        if let Some(prev) = prev_key
+            .as_ref()
+            .and_then(|k| state.drag.drop_rects.get(k).cloned())
+        {
+            match &prev.action {
+                DropAction::Folder {
+                    path,
+                    anchor,
+                    parent_level,
+                    spring,
+                } => {
+                    hover(state, path, anchor, *parent_level, *spring, false, tx);
+                }
+                DropAction::PinSection { .. } => {
+                    state.shell.sidebar.drop_hover_section = None;
+                }
+                DropAction::Drawer => {
+                    crate::drawer::set_drop_hover(state, false);
+                }
+            }
+        }
+        if let Some(hit) = &hit {
+            match &hit.action {
+                DropAction::Folder {
+                    path,
+                    anchor,
+                    parent_level,
+                    spring,
+                } => {
+                    hover(state, path, anchor, *parent_level, *spring, true, tx);
+                }
+                DropAction::PinSection { section_id, .. } => {
+                    state.shell.sidebar.drop_hover_section = Some(section_id.clone());
+                }
+                DropAction::Drawer => {
+                    crate::drawer::set_drop_hover(state, true);
+                }
+            }
+        }
+        if let Some(manual) = &mut state.drag.manual {
+            manual.hover_key = hit_key;
+        }
+    }
+    // Cascade insertion gap follows the pointer inside a panel.
+    if let Some(hit) = &hit
+        && let DropAction::Folder {
+            parent_level: Some(level),
+            spring: false,
+            ..
+        } = &hit.action
+    {
+        let label = payload.label();
+        hover_insert(state, *level, point.1 - hit.rect[1], &label);
+    }
+}
+
+/// Pointer released: drop on the hovered target, or cancel cleanly.
+pub fn manual_up(state: &mut AppState, point: (f32, f32), copy: bool, tx: &mut Tx) {
+    let Some(manual) = state.drag.manual.take() else {
+        return;
+    };
+    if !manual.active {
+        return;
+    }
+    let hit = hit_drop_rect(state, &manual.payload, point);
+    match hit.map(|d| d.action) {
+        Some(DropAction::Folder { path, .. }) => {
+            drop_on_target(state, &manual.payload, &path, copy);
+        }
+        Some(DropAction::PinSection { raw, .. }) => {
+            let folders: Vec<PathBuf> = manual
+                .payload
+                .sources
+                .iter()
+                .filter(|p| {
+                    state
+                        .entry_kind(p)
+                        .map_or_else(|| p.is_dir(), |k| k.is_dir())
+                })
+                .cloned()
+                .collect();
+            crate::views::shell::sidebar_sections::add_folders(state, &raw, &folders);
+            end_drag(state);
+        }
+        Some(DropAction::Drawer) => {
+            crate::drawer::drop_here(state, &manual.payload, tx);
+        }
+        None => {
+            end_drag(state);
+        }
+    }
+}
+
+/// Attaches a manual drag source to an `AppState` element (drawer handle,
+/// inactive-pane rows): press captures the payload, movement past the
+/// threshold starts the drag, release drops on the hovered rectangle.
+pub fn manual_source(
+    el: rune::El,
+    payload: impl Fn(&AppState) -> Option<FileDrag> + 'static,
+) -> rune::El {
+    el.on_drag(move |s: &mut AppState, d, tx| {
+        let point = (d.window[0], d.window[1]);
+        match d.phase {
+            rune::Phase::Down => manual_down(s, payload(s), point),
+            rune::Phase::Move => manual_move(s, point, tx),
+            rune::Phase::Up => {
+                let mods = tx.mods();
+                manual_up(s, point, mods.ctrl || mods.cmd, tx);
+            }
+        }
+    })
+}
+
+/// Registers a manual-drag drop rectangle on an `AppState` element.
+pub fn manual_target(el: rune::El, key: String, action: DropAction, priority: i32) -> rune::El {
+    el.on_layout(move |s: &mut AppState, rect: [f32; 4]| {
+        if let DropAction::Folder {
+            anchor,
+            spring: true,
+            ..
+        } = &action
+        {
+            s.drag.anchor_rects.insert(anchor.clone(), rect);
+        }
+        note_drop_rect(s, key.clone(), rect, action.clone(), priority);
+    })
+}
+
+/// Cancels a manual drag without dropping (Escape / capture loss).
+pub fn manual_cancel(state: &mut AppState) {
+    if state.drag.manual.take().is_some_and(|m| m.active) {
+        end_drag(state);
     }
 }
 
@@ -480,24 +822,12 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     let mut changed = false;
     let mut animated = false;
 
-    // A drag can end without a source callback (window focus loss, external
-    // handoff edge cases): never leave panels floating outside a drag session.
-    // On release Rune can poll before it delivers the drop, so the panels must
-    // outlive that first poll or the pane underneath receives the files.
-    if state.drag.is_active() && tx.active_app_drag().is_none() {
-        if state.drag.orphaned {
-            restore_dragged_paths(state);
-            state.drag.clear();
-            sync_hover(state);
-            animated = true;
-            changed = true;
-        } else {
-            state.drag.orphaned = true;
-            tx.wake_after(Duration::from_millis(50));
-        }
-    } else {
-        state.drag.orphaned = false;
-    }
+    // No orphan cleanup here: `tx.active_app_drag()` is pointer-scoped and
+    // reads `None` from a poll transaction even mid-drag, so treating that
+    // as "drag ended" cleared the session ~50 ms after every drag start and
+    // cancelled the Rune payload drag before any target was hovered (the
+    // Wayland failure Mohamed reported). The session ends through
+    // `end_drag`/`drop_on_target` callbacks instead.
 
     if let Some(pending) = &state.drag.pending {
         let now = Instant::now();
@@ -528,7 +858,9 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     }
 
     if animated {
-        tx.animated();
+        // No `tx.animated()` here: an animated poll commit mid-drag cancels
+        // the Rune payload drag on Wayland (spring panel opening killed the
+        // drag before the drop). Panels mount instantly instead.
         changed = true;
     }
     changed
@@ -689,6 +1021,69 @@ mod tests {
                 PathBuf::from("/tmp/other/folder/inside.txt")
             ]
         ));
+    }
+
+    #[test]
+    fn manual_hit_test_prefers_priority_then_newest_rectangle() {
+        let mut state = AppState::default();
+        let payload = FileDrag {
+            sources: vec![PathBuf::from("/tmp/work/notes.txt")],
+            lead: PathBuf::from("/tmp/work/notes.txt"),
+            from_drawer: false,
+        };
+        let folder = |name: &str| DropAction::Folder {
+            path: PathBuf::from(format!("/tmp/work/{name}")),
+            anchor: format!("grid/anchor//tmp/work/{name}"),
+            parent_level: None,
+            spring: true,
+        };
+        // Stale wide row rectangle, then the current tile over it, then a
+        // cascade panel above both.
+        note_drop_rect(
+            &mut state,
+            "drop/stale".into(),
+            [0.0, 0.0, 800.0, 40.0],
+            folder("Alpha"),
+            10,
+        );
+        note_drop_rect(
+            &mut state,
+            "drop/tile".into(),
+            [100.0, 0.0, 90.0, 90.0],
+            folder("Gamma"),
+            10,
+        );
+        let hit = hit_drop_rect(&state, &payload, (120.0, 20.0)).expect("hit");
+        assert!(
+            matches!(hit.action, DropAction::Folder { ref path, .. } if path.ends_with("Gamma"))
+        );
+        note_drop_rect(
+            &mut state,
+            "drop/cascade/0/panel".into(),
+            [100.0, 0.0, 260.0, 90.0],
+            folder("Alpha"),
+            30,
+        );
+        let hit = hit_drop_rect(&state, &payload, (120.0, 20.0)).expect("hit");
+        assert!(
+            matches!(hit.action, DropAction::Folder { ref path, .. } if path.ends_with("Alpha"))
+        );
+        // Ending a drag clears cascade rectangles so they cannot shadow
+        // the next drag.
+        end_drag(&mut state);
+        let hit = hit_drop_rect(&state, &payload, (120.0, 20.0)).expect("hit");
+        assert!(
+            matches!(hit.action, DropAction::Folder { ref path, .. } if path.ends_with("Gamma"))
+        );
+        // A source already inside the target is not a drop.
+        let inside = FileDrag {
+            sources: vec![PathBuf::from("/tmp/work/Gamma/notes.txt")],
+            lead: PathBuf::from("/tmp/work/Gamma/notes.txt"),
+            from_drawer: false,
+        };
+        assert!(hit_drop_rect(&state, &inside, (120.0, 20.0)).is_none_or(|hit| {
+            !matches!(hit.action, DropAction::Folder { ref path, .. } if path.ends_with("Gamma"))
+        }));
     }
 
     #[test]
