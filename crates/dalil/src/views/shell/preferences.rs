@@ -1491,24 +1491,12 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                                         d.appearance.folder_color = picked.clone();
                                     }
                                 })
-                                .child(
-                                    if c.appearance.folder_icon_style
-                                        == dalil_core::config::FolderIconStyle::Yaru
-                                    {
-                                        // Two-tone Ubuntu folder, so Yaru gray
-                                        // looks like the real thing, not a
-                                        // plain gray glyph.
-                                        crate::views::files::yaru_folder_icon(44.0, Some(color))
-                                    } else {
-                                        crate::views::glyph(
-                                            crate::views::files::folder_style_icon(
-                                                c.appearance.folder_icon_style,
-                                            ),
-                                            44.0,
-                                            color.ink(),
-                                        )
-                                    },
-                                )
+                                .child(crate::views::files::folder_preview(
+                                    c.appearance.folder_icon_style,
+                                    44.0,
+                                    Some(color),
+                                    color,
+                                ))
                                 .child(
                                     txt(name, TYPE_MICRO, p.text_secondary.ink())
                                         .max_w(72.0)
@@ -1556,21 +1544,15 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                                         d.appearance.folder_icon_style = picked;
                                     }
                                 })
-                                .child(if *style == dalil_core::config::FolderIconStyle::Yaru {
-                                    crate::views::files::yaru_folder_icon(
-                                        42.0,
-                                        c.appearance
-                                            .folder_color
-                                            .as_deref()
-                                            .and_then(theme::Color::parse_hex),
-                                    )
-                                } else {
-                                    crate::views::glyph(
-                                        crate::views::files::folder_style_icon(*style),
-                                        42.0,
-                                        preview_color.ink(),
-                                    )
-                                })
+                                .child(crate::views::files::folder_preview(
+                                    *style,
+                                    42.0,
+                                    c.appearance
+                                        .folder_color
+                                        .as_deref()
+                                        .and_then(theme::Color::parse_hex),
+                                    preview_color,
+                                ))
                                 .child(
                                     txt(
                                         t(&format!("settings.folder_icon.{}", style.name())),
