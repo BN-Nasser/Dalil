@@ -1316,54 +1316,50 @@ pub(super) fn context_menu(
     appearance: theme::Appearance,
 ) -> El {
     let max_h = menu_items_max_h(menu, window_height);
-    let mut m = menu_surface(menu, appearance, Some(max_h), |index, item| {
-        let row = menu_item(item, appearance, index, menu.has_checks());
-        if item.separator {
-            return row;
-        }
-        if !item.children.is_empty() {
-            let key = item.key.clone();
-            let hover_key = key.clone();
-            return row
-                .on_hover_change(move |s: &mut AppState, inside: bool, _: &mut Tx| {
-                    if inside && let Some(menu) = s.shell.overlays.menu.as_mut() {
-                        menu.open_submenu = Some(hover_key.clone());
-                    }
-                })
-                .on_press(move |s: &mut AppState, _: &mut Tx| {
-                    if let Some(menu) = s.shell.overlays.menu.as_mut() {
-                        menu.open_submenu = Some(key.clone());
-                    }
-                });
-        }
-        if item.key == "__submenu-back" {
-            // `arg` is the submenu to return to (empty = top level), so
-            // nested submenus step back one level, not all the way out.
-            let back_to = item.arg.clone().filter(|arg| !arg.is_empty());
-            let hover_back = back_to.clone();
-            return row
-                .on_hover_change(move |s: &mut AppState, inside: bool, _: &mut Tx| {
-                    if inside && let Some(menu) = s.shell.overlays.menu.as_mut() {
-                        menu.open_submenu = hover_back.clone();
-                    }
-                })
-                .on_press(move |s: &mut AppState, _: &mut Tx| {
-                    if let Some(menu) = s.shell.overlays.menu.as_mut() {
-                        menu.open_submenu = back_to.clone();
-                    }
-                });
-        }
-        let action = item.action;
-        let target = item.target.clone();
-        let arg = item.arg.clone();
-        row.on_press(move |s: &mut AppState, tx: &mut Tx| {
-            // Close first: an action may open a dialog in the same change, and
-            // that dialog (not the menu trigger) keeps focus. The anchor is
-            // kept for a follow-up submenu (Open with).
-            s.shell.overlays.menu = None;
-            run_menu_cmd_on(s, action, target.as_deref(), arg.as_deref(), tx);
-        })
-    })
+    let mut m = menu_surface(
+        menu,
+        appearance,
+        Some(max_h),
+        |_column, column_parent, index, item| {
+            let row = menu_item(item, appearance, index, menu.has_checks());
+            if item.separator {
+                return row;
+            }
+            if !item.children.is_empty() {
+                let key = item.key.clone();
+                let hover_key = key.clone();
+                return row
+                    .on_hover_change(move |s: &mut AppState, inside: bool, _: &mut Tx| {
+                        if inside && let Some(menu) = s.shell.overlays.menu.as_mut() {
+                            menu.open_submenu = Some(hover_key.clone());
+                        }
+                    })
+                    .on_press(move |s: &mut AppState, _: &mut Tx| {
+                        if let Some(menu) = s.shell.overlays.menu.as_mut() {
+                            menu.open_submenu = Some(key.clone());
+                        }
+                    });
+            }
+            // Hovering a plain row closes any flyout deeper than this
+            // column, like Windows.
+            let close_to = column_parent.map(str::to_owned);
+            let action = item.action;
+            let target = item.target.clone();
+            let arg = item.arg.clone();
+            row.on_hover_change(move |s: &mut AppState, inside: bool, _: &mut Tx| {
+                if inside && let Some(menu) = s.shell.overlays.menu.as_mut() {
+                    menu.open_submenu = close_to.clone();
+                }
+            })
+            .on_press(move |s: &mut AppState, tx: &mut Tx| {
+                // Close first: an action may open a dialog in the same change, and
+                // that dialog (not the menu trigger) keeps focus. The anchor is
+                // kept for a follow-up submenu (Open with).
+                s.shell.overlays.menu = None;
+                run_menu_cmd_on(s, action, target.as_deref(), arg.as_deref(), tx);
+            })
+        },
+    )
     // A menu is a modal popup: Escape and outside presses dismiss it, focus is
     // trapped inside, and it hands focus back to its trigger when it closes.
     .modal(true, |s: &mut AppState| s.shell.overlays.menu = None);
@@ -1401,86 +1397,19 @@ const MENU_ITEM_PAD_END: f32 = 12.0;
 /// Leading slot for the check mark, only in menus with a checked item.
 const MENU_CHECK_W: f32 = 11.0;
 
-/// The menu's opaque surface with its title and scrolling items, shared by the
-/// in-window menu and the native popup. `max_h` caps the items; None lets them
-/// fill whatever height the surface gets.
-pub(super) fn menu_surface(
-    menu: &MenuView,
-    appearance: theme::Appearance,
-    max_h: Option<f32>,
-    item: impl Fn(usize, &MenuItemView) -> El,
-) -> El {
-    let p = appearance.palette();
-    let mut m = col()
-        .key("overlay/menu")
-        // Content-sized (at least the classic 240pt): the widest
-        // label+shortcut row decides, so no item clips its shortcut.
-        .min_w(MENU_MIN_W)
-        .padding(MENU_PAD)
-        .radius(theme::RADIUS_LG)
-        .fill(p.surface_overlay.ink())
-        .border(1.0, p.border.ink())
-        .focusable(true)
-        .autofocus()
-        .role("menu");
-    if let Some(title) = &menu.title {
-        m = m.child(
-            txt(title.clone(), TYPE_MICRO, p.text_muted.ink())
-                .px(MENU_ITEM_PAD)
-                .py(4.0),
-        );
-    }
-    // Keep the scroll area strictly inside the opaque menu surface so the
-    // scrollbar wrapper never makes the outer popup background transparent.
-    let mut items = col().key("overlay/menu/items").gap(MENU_GAP);
-    items = match max_h {
-        Some(max_h) => items.max_h(max_h).shrink().min_h(0.0),
-        None => items.w_full().grow(1.0).min_h(0.0),
-    };
-    m.child(
-        items
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .children(
-                menu.displayed_items()
-                    .iter()
-                    .enumerate()
-                    .map(|(index, entry)| item(index, entry)),
-            )
-            .scroll_bar_styled(p.scroll_bar_style()),
-    )
-}
+/// Gap between a menu column and its flyout.
+const MENU_FLYOUT_GAP: f32 = 4.0;
 
-/// Natural size of `menu` as [`menu_surface`] lays it out: a native popup needs it
-/// before its first frame.
-pub(super) fn menu_size(menu: &MenuView) -> (f32, f32) {
+/// Width of one menu column: the widest label+shortcut row decides.
+fn menu_column_width(items: &[MenuItemView], checks: bool) -> f32 {
     let width_of = |text: &str, style| rune::text::measure(text, &[], style, None).0;
     let mut width = 0.0_f32;
-    let mut height = MENU_PAD * 2.0;
-    if let Some(title) = &menu.title {
-        width = width_of(title, TYPE_MICRO.rune()) + MENU_ITEM_PAD * 2.0;
-        height += TYPE_MICRO.line_height + 8.0;
-    }
-    height += menu.items.len().saturating_sub(1) as f32 * MENU_GAP;
-    let all_items: Vec<&MenuItemView> = menu
-        .items
-        .iter()
-        .flat_map(|item| std::iter::once(item).chain(item.children.iter()))
-        .collect();
-    for item in &menu.items {
-        height += if item.separator {
-            MENU_SEPARATOR_H
-        } else {
-            metrics::SIDEBAR_ROW
-        };
-    }
-    for item in all_items {
+    for item in items {
         if item.separator {
             continue;
         }
         let mut row = MENU_ITEM_PAD
-            + if menu.has_checks() {
+            + if checks {
                 MENU_CHECK_W + MENU_ITEM_PAD
             } else {
                 0.0
@@ -1490,13 +1419,152 @@ pub(super) fn menu_size(menu: &MenuView) -> (f32, f32) {
         if let Some(shortcut) = &item.shortcut {
             row += MENU_ITEM_PAD + width_of(shortcut, TYPE_MICRO.rune().mono());
         }
+        if !item.children.is_empty() {
+            row += MENU_ITEM_PAD + width_of("\u{25b8}", TYPE_BODY.rune());
+        }
         width = width.max(row);
     }
-    // Whole points: a fraction lost to rounding would ellipsize the widest label.
-    // Height is capped; the surface scrolls whatever does not fit.
+    (width + MENU_PAD * 2.0).ceil().max(MENU_MIN_W)
+}
+
+/// Natural height of one menu column (before the scroll cap).
+fn menu_column_height(items: &[MenuItemView]) -> f32 {
+    let mut height = MENU_PAD * 2.0;
+    height += items.len().saturating_sub(1) as f32 * MENU_GAP;
+    for item in items {
+        height += if item.separator {
+            MENU_SEPARATOR_H
+        } else {
+            metrics::SIDEBAR_ROW
+        };
+    }
+    height
+}
+
+/// Y offset of the row at `index` inside its column.
+fn menu_row_offset(items: &[MenuItemView], index: usize) -> f32 {
+    let mut y = MENU_PAD;
+    for item in items.iter().take(index) {
+        y += if item.separator {
+            MENU_SEPARATOR_H
+        } else {
+            metrics::SIDEBAR_ROW
+        } + MENU_GAP;
+    }
+    y
+}
+
+/// The menu's flyout columns, shared by the in-window menu and the native
+/// popup: the top-level column, then each open submenu as a small column
+/// beside its parent row, sized to its own content — never a huge empty
+/// panel. `max_h` caps each column's items; None lets them fill the
+/// surface height. The item callback receives (column, column parent
+/// key, index, item).
+pub(super) fn menu_surface(
+    menu: &MenuView,
+    appearance: theme::Appearance,
+    max_h: Option<f32>,
+    item: impl Fn(usize, Option<&str>, usize, &MenuItemView) -> El,
+) -> El {
+    let p = appearance.palette();
+    let checks = menu.has_checks();
+    let columns = menu.columns();
+    let top_height = menu_column_height(&columns[0].items)
+        + if menu.title.is_some() {
+            TYPE_MICRO.line_height + 8.0
+        } else {
+            0.0
+        };
+    let mut root = row().key("overlay/menu").gap(MENU_FLYOUT_GAP);
+    for (column_index, column) in columns.iter().enumerate() {
+        let width = menu_column_width(&column.items, checks);
+        let mut surface = col()
+            .key(format!("overlay/menu/column-{column_index}"))
+            .w(width)
+            .padding(MENU_PAD)
+            .radius(theme::RADIUS_LG)
+            .fill(p.surface_overlay.ink())
+            .border(1.0, p.border.ink())
+            .focusable(true)
+            .role("menu");
+        if column_index == 0 {
+            surface = surface.autofocus();
+            if let Some(title) = &menu.title {
+                surface = surface.child(
+                    txt(title.clone(), TYPE_MICRO, p.text_muted.ink())
+                        .px(MENU_ITEM_PAD)
+                        .py(4.0),
+                );
+            }
+        }
+        let mut items = col()
+            .key(format!("overlay/menu/items-{column_index}"))
+            .gap(MENU_GAP);
+        items = match max_h {
+            Some(max_h) => items.max_h(max_h).shrink().min_h(0.0),
+            None => items.shrink().min_h(0.0),
+        };
+        surface = surface.child(
+            items
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .children(column.items.iter().enumerate().map(|(index, entry)| {
+                    item(column_index, column.parent_key.as_deref(), index, entry)
+                }))
+                .scroll_bar_styled(p.scroll_bar_style()),
+        );
+        // Align the flyout with its parent row, clamped so it never
+        // extends past the top column's bottom when it fits there.
+        let offset = match column.parent_index {
+            Some(parent_index) if column_index > 0 => {
+                let parent_y = menu_row_offset(&columns[column_index - 1].items, parent_index);
+                let flyout_h = menu_column_height(&column.items);
+                parent_y.min((top_height - flyout_h).max(0.0))
+            }
+            _ => 0.0,
+        };
+        root = root.child(col().child(el().h(offset)).child(surface));
+    }
+    root
+}
+
+/// Natural size of `menu` as [`menu_surface`] lays it out, including the
+/// widest flyout chain: a native popup needs it before its first frame.
+/// The area beside the top column stays transparent until a flyout opens.
+pub(super) fn menu_size(menu: &MenuView) -> (f32, f32) {
+    fn chain_width(items: &[MenuItemView], checks: bool) -> f32 {
+        let own = menu_column_width(items, checks);
+        let deepest = items
+            .iter()
+            .filter(|item| !item.children.is_empty())
+            .map(|item| chain_width(&item.children, checks))
+            .fold(0.0_f32, f32::max);
+        if deepest > 0.0 {
+            own + MENU_FLYOUT_GAP + deepest
+        } else {
+            own
+        }
+    }
+    fn chain_height(items: &[MenuItemView]) -> f32 {
+        let own = menu_column_height(items);
+        items
+            .iter()
+            .filter(|item| !item.children.is_empty())
+            .map(|item| chain_height(&item.children))
+            .fold(own, f32::max)
+    }
+    let checks = menu.has_checks();
+    let title_h = if menu.title.is_some() {
+        TYPE_MICRO.line_height + 8.0
+    } else {
+        0.0
+    };
     (
-        (width + MENU_PAD * 2.0).ceil().max(MENU_MIN_W),
-        height.ceil().min(MENU_MAX_H + MENU_PAD * 2.0),
+        chain_width(&menu.items, checks),
+        (chain_height(&menu.items) + title_h)
+            .ceil()
+            .min(MENU_MAX_H + MENU_PAD * 2.0),
     )
 }
 
