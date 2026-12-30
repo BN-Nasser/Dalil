@@ -178,9 +178,14 @@ fn popup_tree(
                 }
             });
             let row = match sender {
-                Some(sender) => {
-                    row.on_press(sender.on_press_with_dismiss(PICK, format!("{column}:{index}")))
-                }
+                Some(sender) => row.on_press(sender.on_press_with_dismiss(
+                    PICK,
+                    // The item key travels with the pick: the popup's own
+                    // open_submenu state never reaches the main window, so
+                    // resolving column:index there found nothing for every
+                    // submenu pick (Open Terminal Here did nothing).
+                    format!("{column}:{index}:{}", item.key),
+                )),
                 None => row,
             };
             if column == 0 && first == Some(index) {
@@ -313,12 +318,18 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             .find(|action| action.popup_id() == id && action.id() == PICK)
             .and_then(|action| {
                 let payload = action.payload()?;
-                match payload.split_once(':') {
-                    Some((column, index)) => {
-                        Some((column.parse::<usize>().ok()?, index.parse::<usize>().ok()?))
-                    }
+                let mut parts = payload.splitn(3, ':');
+                match (parts.next(), parts.next(), parts.next()) {
+                    (Some(column), Some(index), key) => Some((
+                        column.parse::<usize>().ok()?,
+                        index.parse::<usize>().ok()?,
+                        key.map(str::to_owned),
+                    )),
                     // Toolbar overflow items send a plain index.
-                    None => Some((0, payload.parse::<usize>().ok()?)),
+                    (Some(index), None, None) => {
+                        Some((0, index.parse::<usize>().ok()?, None))
+                    }
+                    _ => None,
                 }
             });
         let failed_reason = notes.iter().find_map(|note| match note {
@@ -355,7 +366,7 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                         let menu = state.shell.overlays.menu.take();
                         changed = true;
                         if let Some(item) =
-                            picked.and_then(|(column, index)| menu?.item_at(column, index))
+                            picked.and_then(|(column, index, key)| menu?.item_at_pick(column, index, key.as_deref()))
                         {
                             run_menu_cmd_on(
                                 state,
@@ -374,7 +385,7 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                         .iter()
                         .any(|pane| pane.id == pane_id && pane.toolbar.overflow_open);
                     if still_open {
-                        let picked_action = picked.and_then(|(_, index)| {
+                        let picked_action = picked.and_then(|(_, index, _)| {
                             let pane = state.shell.panes.iter().find(|p| p.id == pane_id)?;
                             match overflow_menu_items(&pane.toolbar).into_iter().nth(index)? {
                                 OverflowItem::Action { action, .. } => Some(action),
@@ -537,6 +548,29 @@ fn sync(state: &mut AppState, tx: &mut Tx) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_popup_submenu_pick_resolves_by_key() {
+        // The popup opens the submenu in its own state; the main menu's
+        // open_submenu stays None, so column 1 alone resolved to nothing
+        // and Open Terminal Here silently did nothing.
+        let mut terminal = MenuItemView::new("terminal", "Open Terminal Here");
+        terminal.children = vec![
+            MenuItemView::new("terminal-gnome-terminal", "GNOME Terminal")
+                .arg("gnome-terminal".to_owned()),
+            MenuItemView::new("terminal-wezterm", "WezTerm").arg("wezterm".to_owned()),
+        ];
+        let menu = MenuView {
+            title: None,
+            open_submenu: None,
+            items: vec![MenuItemView::new("new-folder", "New Folder"), terminal],
+        };
+        assert!(menu.item_at(1, 0).is_none());
+        let picked = menu
+            .item_at_pick(1, 1, Some("terminal-wezterm"))
+            .expect("submenu pick resolves");
+        assert_eq!(picked.arg.as_deref(), Some("wezterm"));
+    }
 
     #[test]
     fn point_menu_anchors_a_1x1_rect_at_the_press() {
