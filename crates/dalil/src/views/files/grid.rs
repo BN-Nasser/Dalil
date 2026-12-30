@@ -1246,10 +1246,11 @@ fn kind_folder_tile<S: FilesHost>(
     let graphic = col()
         .size(icon_size, icon_size)
         .center()
-        .child(super::super::glyph(
-            &super::super::icons::FOLDER_SOLID,
+        .child(crate::folder_art::folder_el(
             icon_size,
-            kind.tint(&p).to_rune(),
+            kind.tint(&p),
+            None,
+            false,
         ))
         .child(count_badge)
         .a11y_hidden();
@@ -1469,10 +1470,12 @@ fn layered_folder_icon(
         .pin(Some(0.0), Some(0.0), None, None)
         .size(size, size)
         .paint_order(0)
-        .child(crate::views::glyph(
-            &crate::views::icons::FOLDER_BACK,
+        .child(crate::folder_art::folder_layer_el(
             size,
-            p.accent_active.to_rune(),
+            p.accent_active,
+            None,
+            false,
+            crate::folder_art::FolderLayer::Back,
         ));
 
     // Layer 2: inner paper liner (rises gently when open with no image cards).
@@ -1483,8 +1486,8 @@ fn layered_folder_icon(
     };
     let liner = el()
         .key(format!("folder-liner/{path_tag}"))
-        .pin(Some(size * 0.13), Some(size * 0.29), None, None)
-        .size(size * 0.74, size * 0.40)
+        .pin(Some(size * 0.13), Some(size * 0.34), None, None)
+        .size(size * 0.74, size * 0.34)
         .radius((size * 0.05).max(2.0))
         .fill(p.tooltip_text.to_rune())
         .border(0.75, p.border_subtle.to_rune())
@@ -1541,11 +1544,6 @@ fn layered_folder_icon(
     }
 
     // Layer 4: front flap tilting forward about its bottom edge when open.
-    let flap_color = if flap_state == FolderFlapState::DropTarget {
-        p.accent_hover.to_rune()
-    } else {
-        p.accent.to_rune()
-    };
     let (flap_tilt, flap_dy) = if open {
         (-0.44_f32, size * 0.04)
     } else {
@@ -1562,10 +1560,16 @@ fn layered_folder_icon(
         .offset(0.0, flap_dy)
         .offset_motion(FOLDER_SPRING)
         .paint_order(4)
-        .child(crate::views::glyph(
-            &crate::views::icons::FOLDER_FRONT,
+        .child(crate::folder_art::folder_layer_el(
             size,
-            flap_color,
+            if flap_state == FolderFlapState::DropTarget {
+                p.accent_hover
+            } else {
+                p.accent
+            },
+            None,
+            false,
+            crate::folder_art::FolderLayer::Front,
         ));
 
     folder.child(front)
