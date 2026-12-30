@@ -13,6 +13,7 @@ mod backdrops;
 mod columns;
 mod drawer;
 mod files_drag;
+mod folder_art;
 mod folder_highlights;
 mod folder_sizes;
 mod i18n;
