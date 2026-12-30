@@ -100,6 +100,7 @@ const KNOWN_KEYS: &[(&str, &[&str])] = &[
             "collapsed_default_applied",
             "sections",
             "order",
+            "places_order",
             "bottom_order",
             "bookmarks",
             "devices",
@@ -1278,6 +1279,15 @@ fn take_sidebar(section: Option<&Table>, issues: &mut Vec<Issue>) -> SidebarConf
         }
     };
 
+    let places_order = match section.and_then(|table| table.get("places_order")) {
+        None => Vec::new(),
+        Some(Value::Array(list)) => list
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect(),
+        Some(_) => Vec::new(),
+    };
+
     let mut raw = Vec::new();
     match section.and_then(|table| table.get("sections")) {
         None => {}
@@ -1382,6 +1392,7 @@ fn take_sidebar(section: Option<&Table>, issues: &mut Vec<Issue>) -> SidebarConf
     cfg.initialized = initialized;
     cfg.collapsed_default_applied = collapsed_default_applied;
     cfg.order = order;
+    cfg.places_order = places_order;
     cfg.bottom_order = bottom_order;
     cfg.bookmarks = bookmarks;
     cfg.devices = devices;

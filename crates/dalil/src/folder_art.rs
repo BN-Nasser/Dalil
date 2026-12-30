@@ -168,7 +168,7 @@ mod tests {
     #[test]
     fn embedded_adwaita_folder_rasterizes_with_real_shape() {
         let pixels = folder_pixels(
-            Color::from_hex("#969696"),
+            Color::from_hex("#A6A6A6"),
             Some(Color::from_hex("#E95420")),
             false,
             FolderLayer::Full,

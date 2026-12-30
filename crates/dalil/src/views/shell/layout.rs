@@ -700,6 +700,7 @@ pub(super) fn pane_content(
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .pixels_fit(pixels, rune::SurfaceFit::Fill)
                 .paint_order(-5)
+                .inert()
                 .a11y_hidden(),
         );
         let _ = backdrop;
@@ -721,6 +722,7 @@ pub(super) fn pane_content(
                             .ink(),
                     )
                     .paint_order(-4)
+                    .inert()
                     .a11y_hidden(),
             );
         }
@@ -773,7 +775,13 @@ pub(super) fn pane_content(
             1,
         );
     }
-    content
+    // Left click on empty space clears the selection in every view
+    // (rows/tiles take their own press first).
+    content.chain_on_background_press(move |s: &mut AppState, _tx: &mut Tx| {
+        if let Some(files) = s.files.get_mut(&dalil_core::PaneId(pane_id)) {
+            files.files_mut().selection.none();
+        }
+    })
 }
 
 /// Read-only virtualized projection of another split pane's mounted \`FilesPane\`.

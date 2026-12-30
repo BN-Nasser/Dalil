@@ -90,6 +90,40 @@ fn properties_entry() -> MenuItemView {
     )
 }
 
+/// "Open in Terminal" with a flyout listing every installed terminal
+/// (GNOME Terminal, WezTerm, …) so the user picks, Nautilus-style.
+fn terminal_menu_item() -> MenuItemView {
+    let path_env = std::env::var("PATH").unwrap_or_default();
+    let installed = dalil_core::terminal::installed(&path_env);
+    if installed.is_empty() {
+        return menu_entry(
+            "terminal",
+            t("ops.open_terminal"),
+            Some("F4"),
+            true,
+            false,
+            false,
+            MenuCmd::OpenTerminal,
+        );
+    }
+    let children: Vec<MenuItemView> = installed
+        .into_iter()
+        .map(|(program, label)| {
+            menu_entry(
+                &format!("terminal-{program}"),
+                label.to_owned(),
+                None,
+                true,
+                false,
+                false,
+                MenuCmd::OpenTerminal,
+            )
+            .arg(program.to_owned())
+        })
+        .collect();
+    MenuItemView::new("terminal", t("ops.open_terminal")).submenu(children)
+}
+
 /// One menu entry with every field spelled out.
 pub(super) fn menu_entry(
     key: &str,
@@ -125,6 +159,7 @@ fn compact_context_items(items: Vec<MenuItemView>) -> Vec<MenuItemView> {
         "rename",
         "trash",
         "preview",
+        "terminal",
     ];
     const ORGANIZE: &[&str] = &[
         "open-new-tabs",
@@ -262,15 +297,7 @@ pub(crate) fn context_menu_model(s: &AppState) -> MenuView {
                         MenuCmd::NewFile,
                     ),
                     MenuItemView::separator(),
-                    menu_entry(
-                        "terminal",
-                        t("ops.open_terminal"),
-                        Some("F4"),
-                        true,
-                        false,
-                        false,
-                        MenuCmd::OpenTerminal,
-                    ),
+                    terminal_menu_item(),
                     find_duplicates_entry(),
                     menu_entry(
                         "disk-analyzer",
@@ -629,15 +656,7 @@ pub(crate) fn context_menu_model(s: &AppState) -> MenuView {
     }
     items.extend([
         MenuItemView::separator(),
-        menu_entry(
-            "terminal",
-            t("ops.open_terminal"),
-            Some("F4"),
-            true,
-            false,
-            false,
-            MenuCmd::OpenTerminal,
-        ),
+        terminal_menu_item(),
         properties_entry(),
         MenuItemView::separator(),
         menu_entry(
@@ -1133,7 +1152,7 @@ pub(super) fn run_menu_cmd_on(
         MenuCmd::ToggleHidden => s.toggle_show_hidden(),
         MenuCmd::OpenTerminal => {
             let dir = target.map(Path::to_path_buf).or_else(|| cursor_path(s));
-            open_terminal_at(s, dir.as_deref());
+            open_terminal_at_with(s, dir.as_deref(), arg);
         }
         MenuCmd::Refresh => s.reload(),
         MenuCmd::FindDuplicates => {
@@ -1851,6 +1870,16 @@ pub(super) fn open_terminal_public(s: &mut AppState) {
 /// Detection (scanning `PATH`), optional target stat, and process spawning run
 /// off the UI thread so the Rune thread never blocks on filesystem I/O.
 pub(super) fn open_terminal_at(s: &mut AppState, target: Option<&Path>) {
+    open_terminal_at_with(s, target, None);
+}
+
+/// Like [`open_terminal_at`], with an explicit terminal program chosen
+/// from the "Open in Terminal" submenu (None = detect the default).
+pub(super) fn open_terminal_at_with(
+    s: &mut AppState,
+    target: Option<&Path>,
+    program: Option<&str>,
+) {
     let pane_dir = s
         .active_pane_id()
         .and_then(|pane| s.pane(pane))
@@ -1873,6 +1902,7 @@ pub(super) fn open_terminal_at(s: &mut AppState, target: Option<&Path>) {
     let Some((target_path, check_dir)) = resolved else {
         return;
     };
+    let chosen_program = program.map(str::to_owned);
     let configured = s
         .config
         .as_ref()
@@ -1889,9 +1919,15 @@ pub(super) fn open_terminal_at(s: &mut AppState, target: Option<&Path>) {
         } else {
             target_path
         };
-        let Some(terminal) =
-            dalil_core::terminal::detect(configured.as_deref(), terminal_env.as_deref(), &path_env)
-        else {
+        let terminal = match chosen_program.as_deref() {
+            Some(program) => dalil_core::terminal::by_program(program, &path_env),
+            None => dalil_core::terminal::detect(
+                configured.as_deref(),
+                terminal_env.as_deref(),
+                &path_env,
+            ),
+        };
+        let Some(terminal) = terminal else {
             return crate::state::TerminalOutcome::Missing;
         };
         let argv = terminal.argv(&dir);

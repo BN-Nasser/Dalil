@@ -1895,7 +1895,7 @@ fn yaru_new_bookmark(state: &mut AppState) {
         false,
     );
     if let Some(cfg) = state.config.as_mut() {
-        cfg.config_mut().appearance.folder_color = Some("#969696".into());
+        cfg.config_mut().appearance.folder_color = Some("#A6A6A6".into());
     }
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
     state.sync_shell();

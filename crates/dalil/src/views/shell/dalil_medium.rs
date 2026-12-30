@@ -665,6 +665,21 @@ pub fn rebuild_places(s: &mut AppState) {
             ..SidebarRowView::default()
         });
     }
+    // Screen recordings live in ~/Screencasts on Ubuntu, not ~/Videos:
+    // show it right under the places so recordings are one click away,
+    // without moving any of the user's files.
+    let screencasts = home.join("Screencasts");
+    if screencasts.is_dir()
+        && !rows.iter().any(|row| row.id == screencasts.display().to_string())
+    {
+        rows.push(SidebarRowView {
+            id: screencasts.display().to_string(),
+            label: "Screencasts".into(),
+            glyph: SidebarGlyph::Videos,
+            tooltip: Some(screencasts.display().to_string()),
+            ..SidebarRowView::default()
+        });
+    }
     rows.push(SidebarRowView {
         id: ROW_RECENT_FILES.into(),
         label: t("medium.recent_files"),
@@ -704,6 +719,21 @@ pub fn rebuild_places(s: &mut AppState) {
             glyph: SidebarGlyph::Bookmark,
             tooltip: Some(path.display().to_string()),
             ..SidebarRowView::default()
+        });
+    }
+    // Apply the user's dragged Places order; rows not in it keep their
+    // default place after the ordered ones.
+    if let Some(order) = s
+        .config
+        .as_ref()
+        .map(|file| file.config().sidebar.places_order.clone())
+        .filter(|order| !order.is_empty())
+    {
+        rows.sort_by_key(|row| {
+            order
+                .iter()
+                .position(|id| id == &row.id)
+                .unwrap_or(usize::MAX)
         });
     }
     let title = t("medium.places");

@@ -24,8 +24,16 @@ pub enum TerminalKind {
     XdgTerminalExec,
     Konsole,
     GnomeTerminal,
+    WezTerm,
+    Ptyxis,
+    Kgx,
     Kitty,
     Alacritty,
+    Foot,
+    Ghostty,
+    XfceTerminal,
+    Tilix,
+    Terminator,
     Xterm,
 }
 
@@ -43,12 +51,7 @@ impl Terminal {
     fn from_program(program: String, kind: TerminalKind) -> Self {
         let kind = match kind {
             TerminalKind::Environment => match program.rsplit(['/', '\\']).next() {
-                Some("konsole") => TerminalKind::Konsole,
-                Some("gnome-terminal") => TerminalKind::GnomeTerminal,
-                Some("kitty") => TerminalKind::Kitty,
-                Some("alacritty") => TerminalKind::Alacritty,
-                Some("xterm") => TerminalKind::Xterm,
-                _ => TerminalKind::Environment,
+                name => name.and_then(known_kind).unwrap_or(TerminalKind::Environment),
             },
             other => other,
         };
@@ -149,6 +152,29 @@ impl Terminal {
                 dir_str.into_owned(),
                 "-e".to_owned(),
             ],
+            TerminalKind::WezTerm => vec![
+                self.program.clone(),
+                "start".to_owned(),
+                "--cwd".to_owned(),
+                dir_str.into_owned(),
+                "--".to_owned(),
+            ],
+            TerminalKind::Ptyxis | TerminalKind::Kgx => vec![
+                self.program.clone(),
+                format!("--working-directory={dir_str}"),
+                "--".to_owned(),
+            ],
+            TerminalKind::Foot | TerminalKind::Ghostty => vec![
+                self.program.clone(),
+                format!("--working-directory={dir_str}"),
+            ],
+            TerminalKind::XfceTerminal | TerminalKind::Tilix | TerminalKind::Terminator => {
+                vec![
+                    self.program.clone(),
+                    format!("--working-directory={dir_str}"),
+                    "-e".to_owned(),
+                ]
+            }
             TerminalKind::Xterm => vec![self.program.clone(), "-e".to_owned()],
             TerminalKind::XdgTerminalExec => vec![self.program.clone()],
             TerminalKind::Environment | TerminalKind::Configured => {
@@ -176,6 +202,20 @@ impl Terminal {
             TerminalKind::Alacritty => {
                 argv.push("--working-directory".to_owned());
                 argv.push(dir.to_owned());
+            }
+            TerminalKind::WezTerm => {
+                argv.push("start".to_owned());
+                argv.push("--cwd".to_owned());
+                argv.push(dir.to_owned());
+            }
+            TerminalKind::Ptyxis
+            | TerminalKind::Kgx
+            | TerminalKind::Foot
+            | TerminalKind::Ghostty
+            | TerminalKind::XfceTerminal
+            | TerminalKind::Tilix
+            | TerminalKind::Terminator => {
+                argv.push(format!("--working-directory={dir}"));
             }
             TerminalKind::Xterm | TerminalKind::Environment => {
                 argv.push("-e".to_owned());
@@ -209,8 +249,16 @@ fn known_kind(program: &str) -> Option<TerminalKind> {
     match program.rsplit(['/', '\\']).next()? {
         "konsole" => Some(TerminalKind::Konsole),
         "gnome-terminal" => Some(TerminalKind::GnomeTerminal),
+        "wezterm" => Some(TerminalKind::WezTerm),
+        "ptyxis" => Some(TerminalKind::Ptyxis),
+        "kgx" => Some(TerminalKind::Kgx),
         "kitty" => Some(TerminalKind::Kitty),
         "alacritty" => Some(TerminalKind::Alacritty),
+        "foot" => Some(TerminalKind::Foot),
+        "ghostty" => Some(TerminalKind::Ghostty),
+        "xfce4-terminal" => Some(TerminalKind::XfceTerminal),
+        "tilix" => Some(TerminalKind::Tilix),
+        "terminator" => Some(TerminalKind::Terminator),
         "xterm" => Some(TerminalKind::Xterm),
         "xdg-terminal-exec" => Some(TerminalKind::XdgTerminalExec),
         _ => None,
@@ -251,32 +299,52 @@ pub fn detect(
         }
     }
 
-    for candidate in [
-        "xdg-terminal-exec",
-        "konsole",
-        "gnome-terminal",
-        "kitty",
-        "alacritty",
-        "xterm",
-    ] {
+    for (candidate, _) in CANDIDATES {
         if find_in_path(candidate, path_env).is_some() {
-            let kind = match candidate {
-                "xdg-terminal-exec" => TerminalKind::XdgTerminalExec,
-                "konsole" => TerminalKind::Konsole,
-                "gnome-terminal" => TerminalKind::GnomeTerminal,
-                "kitty" => TerminalKind::Kitty,
-                "alacritty" => TerminalKind::Alacritty,
-                _ => TerminalKind::Xterm,
-            };
-            return Some(Terminal {
-                kind,
-                program: candidate.to_owned(),
-                template: None,
-            });
+            return by_program(candidate, path_env);
         }
     }
 
     None
+}
+
+/// Terminals Dalil knows how to open in a directory, in menu order:
+/// (program, display label).
+pub const CANDIDATES: &[(&str, &str)] = &[
+    ("gnome-terminal", "GNOME Terminal"),
+    ("wezterm", "WezTerm"),
+    ("ptyxis", "Ptyxis"),
+    ("kgx", "Console"),
+    ("konsole", "Konsole"),
+    ("kitty", "kitty"),
+    ("alacritty", "Alacritty"),
+    ("foot", "foot"),
+    ("ghostty", "Ghostty"),
+    ("xfce4-terminal", "Xfce Terminal"),
+    ("tilix", "Tilix"),
+    ("terminator", "Terminator"),
+    ("xterm", "xterm"),
+];
+
+/// Every known terminal actually installed on `path_env`, for the
+/// "Open in Terminal" submenu.
+pub fn installed(path_env: &str) -> Vec<(&'static str, &'static str)> {
+    CANDIDATES
+        .iter()
+        .copied()
+        .filter(|(program, _)| find_in_path(program, path_env).is_some())
+        .collect()
+}
+
+/// The terminal for an explicit program choice, if it is installed.
+pub fn by_program(program: &str, path_env: &str) -> Option<Terminal> {
+    let kind = known_kind(program)?;
+    find_in_path(program, path_env)?;
+    Some(Terminal {
+        kind,
+        program: program.to_owned(),
+        template: None,
+    })
 }
 
 /// Spawn the terminal argv with `dir` as its working directory and return its pid.

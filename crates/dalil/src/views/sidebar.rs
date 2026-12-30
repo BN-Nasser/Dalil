@@ -824,6 +824,20 @@ pub fn sidebar(s: &AppState, m: &SidebarView, appearance: theme::Appearance) -> 
         }
     }
 
+    // Nautilus behavior: dragging a folder anywhere over the sidebar
+    // sections area shows the "New bookmark" placeholder and pins on
+    // drop — not only over the (often collapsed) Favorites header.
+    // File drags still drop into the folder row under the pointer,
+    // because PinSection only accepts folder payloads.
+    let list = crate::files_drag::manual_target(
+        list,
+        "drop/sidebar/whole".into(),
+        crate::files_drag::DropAction::PinSection {
+            raw: "favorites".into(),
+            section_id: "custom:favorites".into(),
+        },
+        14,
+    );
     // Hidden at rest and while the pointer is elsewhere in the sidebar;
     // shown while scrolling, and revealed when the pointer reaches the
     // sidebar edge handle (marked `scroll_bar_hover` in the shell layout)
@@ -933,7 +947,11 @@ fn preview_folder_drop(
     let (source, paths) =
         if let Some(drag) = payload.downcast_ref::<sidebar_sections::SectionFolderDrag>() {
             (
-                Some(sidebar_sections::view_id(&drag.section_id)),
+                Some(if drag.section_id.contains(':') || drag.section_id == "medium-places" {
+                    drag.section_id.clone()
+                } else {
+                    sidebar_sections::view_id(&drag.section_id)
+                }),
                 vec![drag.path.clone()],
             )
         } else if let Some(drag) = payload.downcast_ref::<crate::files_drag::FileDrag>() {
@@ -1241,7 +1259,9 @@ fn section(
         // Dropping a folder on Bookmarks pins it in Favorites, the sidebar's
         // folder-bookmark section.
         let is_bookmarks = sec.id == "bookmarks";
+        let is_places = sec.id == "medium-places";
         let payload_target_id = sec.id.clone();
+        let drop_target_id = sec.id.clone();
         let hover_sec_id = sec.id.clone();
         group = group
             .accepts_drag(move |_: &AppState, paths: &[PathBuf]| {
@@ -1266,6 +1286,10 @@ fn section(
                 payload
                     .downcast_ref::<sidebar_sections::SectionDrag>()
                     .is_some()
+                    || (is_places
+                        && payload
+                            .downcast_ref::<sidebar_sections::SectionFolderDrag>()
+                            .is_some_and(|d| d.section_id == "medium-places"))
                     || (is_bookmarks
                         && payload
                             .downcast_ref::<crate::files_drag::FileDrag>()
@@ -1274,12 +1298,39 @@ fn section(
             .on_payload_hover(
                 move |st: &mut AppState, hover: &rune::PayloadHover, tx: &mut Tx| {
                     if hover.left() {
+                        if st
+                            .shell
+                            .sidebar
+                            .pinned_drag_preview
+                            .as_ref()
+                            .is_some_and(|p| p.target_section == payload_target_id)
+                        {
+                            st.shell.sidebar.pinned_drag_preview = None;
+                        }
                         if st.shell.sidebar.drop_hover_section.as_deref()
                             == Some(payload_target_id.as_str())
                         {
                             st.shell.sidebar.drop_hover_section = None;
-                            tx.animated();
                         }
+                        tx.animated();
+                        return;
+                    }
+                    if is_places
+                        && hover
+                            .downcast_ref::<sidebar_sections::SectionFolderDrag>()
+                            .is_some()
+                        && let Some(point) = hover.point()
+                        && preview_folder_drop(
+                            st,
+                            hover.payload(),
+                            &payload_target_id,
+                            point.y,
+                            header_h,
+                            row_h,
+                        )
+                    {
+                        st.shell.sidebar.drop_scale = tx.scale();
+                        tx.animated();
                         return;
                     }
                     if is_bookmarks
@@ -1305,13 +1356,30 @@ fn section(
             .on_payload_drop(
                 move |st: &mut AppState,
                       payload: &rune::DragPayload,
-                      _: rune::PointerEvent,
+                      point: rune::PointerEvent,
                       tx: &mut Tx| {
                     if payload
                         .downcast_ref::<sidebar_sections::SectionDrag>()
                         .is_some()
                     {
                         sidebar_sections::persist_section_order_preview(st);
+                        tx.animated();
+                        return;
+                    }
+                    if is_places
+                        && payload
+                            .downcast_ref::<sidebar_sections::SectionFolderDrag>()
+                            .is_some()
+                    {
+                        preview_folder_drop(
+                            st,
+                            payload,
+                            &drop_target_id,
+                            point.y,
+                            header_h,
+                            row_h,
+                        );
+                        sidebar_sections::persist_folder_preview(st);
                         tx.animated();
                         return;
                     }
@@ -1829,7 +1897,29 @@ fn row_view(
         // Places rows: standard folders and GTK bookmarks (Telegram etc.).
         // Dropping files on a row moves them into that folder; bookmarks
         // get Open / Open in New Tab / Rename / Remove from Sidebar.
+        // Dragging the row itself reorders Places (saved in config).
         let path = PathBuf::from(&r.id);
+        {
+            let drag_path = path.clone();
+            let label = r.label.clone();
+            line = line
+                .on_drag_payload(move |_s: &AppState| {
+                    Some(rune::DragPayload::new(
+                        sidebar_sections::SectionFolderDrag {
+                            section_id: "medium-places".into(),
+                            path: drag_path.clone(),
+                        },
+                    ))
+                })
+                .drag_preview(move |_s: &AppState| {
+                    row()
+                        .px(10.0)
+                        .py(5.0)
+                        .radius(theme::RADIUS_MD)
+                        .fill(p.surface_active.ink())
+                        .child(txt(label.clone(), TYPE_BODY, p.text_primary.ink()))
+                });
+        }
         if !disabled {
             let anchor = format!("sidebar/place/{}", path.display());
             line = crate::files_drag::manual_target(
@@ -2011,6 +2101,77 @@ mod drop_tests {
                 .any(|sec| sec.id == "favorites" && sec.paths.iter().any(|path| path == &folder)),
             "drop must pin the folder into Favorites"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn dragging_a_folder_over_places_still_shows_new_bookmark() {
+        // Mohamed's case: Favorites is collapsed at the top and the drag
+        // hovers the Places rows, so the placeholder never appeared.
+        let root =
+            std::env::temp_dir().join(format!("dalil-new-bookmark-places-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = root.join("DOCKER AND Kubernetes");
+        let downloads = root.join("Downloads");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(&downloads).unwrap();
+        let mut state = AppState {
+            config: Some(dalil_core::config::ConfigFile::load(
+                root.join("config.toml"),
+            )),
+            ..AppState::default()
+        };
+        sidebar_sections::ensure_defaults_and_rebuild(&mut state);
+        // Whole-sidebar pin target under a Places folder row.
+        crate::files_drag::note_drop_rect(
+            &mut state,
+            "drop/sidebar/whole".into(),
+            [0.0, 0.0, 260.0, 900.0],
+            crate::files_drag::DropAction::PinSection {
+                raw: "favorites".into(),
+                section_id: "custom:favorites".into(),
+            },
+            14,
+        );
+        crate::files_drag::note_drop_rect(
+            &mut state,
+            "drop/sidebar/place/Downloads".into(),
+            [0.0, 200.0, 260.0, 32.0],
+            crate::files_drag::DropAction::Folder {
+                path: downloads.clone(),
+                anchor: "sidebar/place/Downloads".into(),
+                parent_level: None,
+                spring: false,
+            },
+            16,
+        );
+        let payload = crate::files_drag::FileDrag {
+            sources: vec![folder.clone()],
+            lead: folder.clone(),
+            from_drawer: false,
+        };
+        let mut tx = Tx::default();
+        crate::files_drag::manual_down(&mut state, Some(payload), (600.0, 300.0));
+        crate::files_drag::manual_move(&mut state, (130.0, 216.0), &mut tx);
+        assert_eq!(
+            state.shell.sidebar.drop_hover_section.as_deref(),
+            Some("custom:favorites"),
+            "folder over Places must show the New bookmark placeholder"
+        );
+        crate::files_drag::manual_up(&mut state, (130.0, 216.0), false, false, &mut tx);
+        assert!(
+            state
+                .config
+                .as_ref()
+                .unwrap()
+                .config()
+                .sidebar
+                .sections
+                .iter()
+                .any(|sec| sec.id == "favorites" && sec.paths.iter().any(|path| path == &folder)),
+            "drop over Places must pin, not move into Downloads"
+        );
+        assert!(folder.exists(), "folder must not be moved");
         let _ = std::fs::remove_dir_all(&root);
     }
 

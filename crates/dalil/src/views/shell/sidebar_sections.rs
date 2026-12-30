@@ -799,6 +799,17 @@ pub(crate) fn persist_folder_preview(s: &mut AppState) {
         }
     }
 
+    // Places rows reorder into the saved places_order.
+    if preview.target_section == "medium-places" {
+        if file.config().sidebar.places_order != preview.target_order {
+            file.config_mut().sidebar.places_order = preview.target_order.clone();
+            changed = true;
+        }
+        if changed && save_sidebar_or_rollback(s, prev_sidebar) {
+            super::dalil_medium::rebuild_places(s);
+        }
+        return;
+    }
     // Apply the new order to the target section.
     if let Some(raw) = raw_id(&preview.target_section) {
         let target_paths: Vec<PathBuf> = preview
@@ -823,10 +834,25 @@ pub(crate) fn update_folder_preview(
     moving_paths: Vec<PathBuf>,
     slot: usize,
 ) -> bool {
-    let Some(raw) = raw_id(target_view_id) else {
-        return false;
+    let mut current: Vec<PathBuf> = if target_view_id == "medium-places" {
+        s.shell
+            .sidebar
+            .sections
+            .iter()
+            .find(|sec| sec.id == "medium-places")
+            .map(|sec| {
+                sec.rows
+                    .iter()
+                    .map(|row| PathBuf::from(&row.id))
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        let Some(raw) = raw_id(target_view_id) else {
+            return false;
+        };
+        section_paths(s, raw)
     };
-    let mut current: Vec<PathBuf> = section_paths(s, raw);
 
     // Normalize moving paths so deduplication matches core rules without
     // touching the filesystem on drag-hover events.

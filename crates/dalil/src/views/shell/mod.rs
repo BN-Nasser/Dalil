@@ -1375,7 +1375,7 @@ mod tests {
                 assert!(item.children.len() > 5, "{parent} holds its choices");
             }
             assert!(
-                menu.items.len() <= 17,
+                menu.items.len() <= 18,
                 "top level stays short: {} rows",
                 menu.items.len()
             );
@@ -3188,11 +3188,11 @@ mod tests {
                     "new-folder",
                     "",
                     "paste",
+                    "terminal",
                     "",
                     "menu-organize",
                     "new-file",
                     "menu-tools",
-                    "terminal",
                     "find-duplicates",
                     "disk-analyzer",
                     "share-lan",

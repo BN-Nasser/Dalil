@@ -2309,7 +2309,7 @@ pub fn folder_style_icon(style: dalil_core::config::FolderIconStyle) -> &'static
 /// neutral-gray body and the orange back tab, like Ubuntu's own folder.
 /// A chosen folder color tints the body; the tab stays Yaru orange.
 pub fn yaru_folder_icon(size: f32, body: Option<crate::theme::Color>) -> El {
-    let body = body.unwrap_or_else(|| crate::theme::Color::from_hex("#969696"));
+    let body = body.unwrap_or_else(|| crate::theme::Color::from_hex("#A6A6A6"));
     crate::folder_art::folder_el(
         size,
         body,
@@ -2334,7 +2334,7 @@ pub fn folder_preview(
     let (body, tab, flat, emblem) = match style {
         S::Classic | S::Rounded => (color, None, false, None),
         S::Yaru => (
-            chosen.unwrap_or_else(|| crate::theme::Color::from_hex("#969696")),
+            chosen.unwrap_or_else(|| crate::theme::Color::from_hex("#A6A6A6")),
             Some(crate::theme::Color::from_hex("#E95420")),
             false,
             None,

@@ -400,6 +400,9 @@ pub struct SidebarConfig {
     /// (e.g. `["custom:favorites", "bookmarks", "devices", "tags", "recents"]`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub order: Vec<String>,
+    /// User-dragged order of Places row ids (paths and medium rows).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub places_order: Vec<String>,
     /// Ordered view ids docked in the bottom fixed panel (`None` uses default `["clean", "trash"]`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bottom_order: Option<Vec<String>>,
@@ -466,6 +469,7 @@ impl Default for SidebarConfig {
             collapsed_default_applied: false,
             sections: Vec::new(),
             order: Vec::new(),
+            places_order: Vec::new(),
             bottom_order: None,
             bookmarks: BuiltinSectionConfig::default(),
             devices: BuiltinSectionConfig::default(),

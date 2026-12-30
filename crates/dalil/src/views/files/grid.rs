@@ -147,7 +147,15 @@ impl MarqueeRect {
 
     /// Whether this rectangle overlaps the rectangle at `(x, y, w, h)`.
     pub fn intersects(&self, x: f32, y: f32, w: f32, h: f32) -> bool {
-        self.x < x + w && x < self.x + self.w && self.y < y + h && y < self.y + self.h
+        // A zero-area band is a plain click on empty space: it hits
+        // nothing, so the selection clears instead of keeping the tile
+        // above-left of the click selected.
+        self.w > 0.0
+            && self.h > 0.0
+            && self.x < x + w
+            && x < self.x + self.w
+            && self.y < y + h
+            && y < self.y + self.h
     }
 }
 
@@ -405,6 +413,9 @@ pub fn marquee_hits(
     groups: &[GridGroup],
 ) -> Vec<usize> {
     let mut hits = Vec::new();
+    if rect.w <= 0.0 || rect.h <= 0.0 {
+        return hits;
+    }
     if cols == 0 || !(cell.0.is_finite() && cell.1.is_finite()) || cell.0 <= 0.0 || cell.1 <= 0.0 {
         return hits;
     }
@@ -1364,7 +1375,7 @@ fn tile<S: FilesHost>(s: &S, i: usize, cell: f32, label_w: f32, count: usize) ->
         // Keep the source tile mounted and stable (dimmed only): shrinking
         // or fading it to invisible mid-gesture can make the runtime drop
         // pointer capture on compositors that re-hit-test every frame.
-        tile = tile.opacity(0.45);
+        tile = tile.opacity(0.82);
     } else {
         tile = style_row(tile, &p, flags);
         if !flags.selected && !flags.drag_over {
