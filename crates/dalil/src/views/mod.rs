@@ -311,6 +311,48 @@ pub mod icons {
         "dalil-folder-gem-style",
         r##"<path fill="currentColor" d="M.8 3.6Q.8 2 2.4 2h3q.7 0 1.2.5l.8.8q.4.4 1 .4h4.4q1.6 0 1.6 1.6v8q0 1.7-1.7 1.7H2.5q-1.7 0-1.7-1.7Z"/><path fill="#fff" fill-opacity=".18" d="M.65 7.6q0-1.3 1.3-1.3h12.1q1.3 0 1.3 1.3v6q0 1.7-1.7 1.7H2.35q-1.7 0-1.7-1.7Z"/><path fill="#fff" fill-opacity=".95" d="M5 7.4h6l1.4 2L8 13.6 3.6 9.4Z"/><path stroke="currentColor" stroke-width=".6" fill="none" d="M3.6 9.4h8.8M8 13.6 6.2 9.4 8 7.4l1.8 2Z"/>"##
     );
+    // Emblems overlaid on the real embedded folder artwork for the
+    // emblem folder styles (views::files::folder_preview).
+    icon!(
+        EMBLEM_CRESCENT,
+        "dalil-emblem-crescent",
+        r##"<path fill="currentColor" d="M10.6 2.2a6.2 6.2 0 1 0 3.3 10.2A7.4 7.4 0 1 1 10.6 2.2Z"/>"##
+    );
+    icon!(
+        EMBLEM_STAR,
+        "dalil-emblem-star",
+        r##"<path fill="currentColor" d="m8 1.8 1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6Z"/>"##
+    );
+    icon!(
+        EMBLEM_HEART,
+        "dalil-emblem-heart",
+        r##"<path fill="currentColor" d="M8 14S2.2 10.4 2.2 6.4c0-1.8 1.4-3 3-3 1.2 0 2.3.7 2.8 1.7.5-1 1.6-1.7 2.8-1.7 1.6 0 3 1.2 3 3C13.8 10.4 8 14 8 14Z"/>"##
+    );
+    icon!(
+        EMBLEM_CODE,
+        "dalil-emblem-code",
+        r##"<path stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" d="m5.4 4.6-3.2 3.4 3.2 3.4m5.2-6.8 3.2 3.4-3.2 3.4"/>"##
+    );
+    icon!(
+        EMBLEM_MUSIC,
+        "dalil-emblem-music",
+        r##"<path fill="currentColor" d="M11 1.6v8.6a3 3 0 1 1-1.9-2.8V4.6l5-1.2v6.8a3 3 0 1 1-1.9-2.8V1.6Z" transform="translate(-1.6 0)"/>"##
+    );
+    icon!(
+        EMBLEM_PHOTO,
+        "dalil-emblem-photo",
+        r##"<rect x="1.6" y="2.6" width="12.8" height="10.8" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="5.4" cy="6" r="1.4" fill="currentColor"/><path stroke="currentColor" stroke-width="1.5" fill="none" d="m2.4 12.4 3.4-3.4 2.4 2.2 2.8-3.2 2.6 2.8"/>"##
+    );
+    icon!(
+        EMBLEM_LOCK,
+        "dalil-emblem-lock",
+        r##"<rect x="3.4" y="7" width="9.2" height="6.6" rx="1.2" fill="currentColor"/><path stroke="currentColor" stroke-width="1.8" fill="none" d="M5.4 7V5a2.6 2.6 0 0 1 5.2 0v2"/>"##
+    );
+    icon!(
+        EMBLEM_GEM,
+        "dalil-emblem-gem",
+        r##"<path fill="currentColor" d="M4.4 2.4h7.2l2.6 3.8L8 14 1.8 6.2Z"/>"##
+    );
     icon!(
         CRESCENT_BADGE,
         "dalil-crescent-badge",
