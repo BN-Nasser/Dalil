@@ -1895,9 +1895,9 @@ mod tests {
         let fav_key = format!(
             "sidebar/row/{}/{}",
             view_id(FAVORITES_SECTION_ID),
-            dir.display()
+            dir.display().to_string().replace('%', "%25").replace('/', "%2F")
         );
-        let custom_key = format!("sidebar/row/{}/{}", view_id(&work), dir.display());
+        let custom_key = format!("sidebar/row/{}/{}", view_id(&work), dir.display().to_string().replace('%', "%25").replace('/', "%2F"));
         let header_key = format!("sidebar/section/{}/header", view_id(&work));
 
         let mut rt = rune::Runtime::new(
