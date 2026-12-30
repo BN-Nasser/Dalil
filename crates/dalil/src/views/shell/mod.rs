@@ -404,6 +404,35 @@ impl MenuView {
             .cloned()
     }
 
+    /// Resolve a native-popup pick. The popup owns its `open_submenu`
+    /// state, so `column` alone cannot be resolved against this menu
+    /// (its submenu was never opened here): the picked item's key is
+    /// searched through every submenu instead.
+    pub(super) fn item_at_pick(
+        &self,
+        column: usize,
+        index: usize,
+        key: Option<&str>,
+    ) -> Option<MenuItemView> {
+        if let Some(key) = key {
+            fn find(items: &[MenuItemView], key: &str) -> Option<MenuItemView> {
+                for item in items {
+                    if item.key == key && item.children.is_empty() {
+                        return Some(item.clone());
+                    }
+                    if let Some(found) = find(&item.children, key) {
+                        return Some(found);
+                    }
+                }
+                None
+            }
+            if let Some(item) = find(&self.items, key) {
+                return Some(item);
+            }
+        }
+        self.item_at(column, index)
+    }
+
     /// Rows currently shown: the open submenu's children (with a back row
     /// first), or the top-level items. The back row's `arg` is the submenu
     /// key to return to (empty = top level).
@@ -4198,7 +4227,7 @@ mod tests {
             let source_key = format!("handle/{}", source.display());
             start_drag_from(&mut rt, &source_key);
 
-            let favorite_key = format!("sidebar/row/custom:favorites/{}", favorite.display());
+            let favorite_key = format!("sidebar/row/custom:favorites/{}", favorite.display().to_string().replace('%', "%25").replace('/', "%2F"));
             let (x, y) = hover_row(&mut rt, &favorite_key);
             assert_eq!(rt.state.drag.target.as_deref(), Some(favorite.as_path()));
             assert!(
@@ -4296,7 +4325,7 @@ mod tests {
                 "Videos",
             ] {
                 let place = home.join(name);
-                let key = format!("sidebar/row/{}", place.display());
+                let key = format!("sidebar/row/{}", place.display().to_string().replace('%', "%25").replace('/', "%2F"));
                 let (x, y) =
                     element_center(&rt, &key).unwrap_or_else(|| panic!("missing row {key}"));
                 rt.pointer_down(x, y);
@@ -4310,7 +4339,7 @@ mod tests {
                 assert_eq!(current.as_deref(), Some(place.as_path()), "{name} opens");
             }
             // Home row too.
-            let key = format!("sidebar/row/{}", home.display());
+            let key = format!("sidebar/row/{}", home.display().to_string().replace('%', "%25").replace('/', "%2F"));
             let (x, y) = element_center(&rt, &key).unwrap_or_else(|| panic!("missing row {key}"));
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
