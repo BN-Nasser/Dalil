@@ -324,6 +324,17 @@ pub struct PinnedDragPreview {
     pub target_order: Vec<String>,
 }
 
+/// A sidebar row being dragged to reorder it (manual pointer drag:
+/// Rune payload drag is cancelled on Wayland, same as file drags).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RowDrag {
+    pub section_id: String,
+    pub row_id: String,
+    pub start_y: f32,
+    pub start_index: usize,
+    pub active: bool,
+}
+
 /// The sidebar's state.
 #[derive(Clone, Debug)]
 pub struct SidebarView {
@@ -343,6 +354,8 @@ pub struct SidebarView {
     pub drop_scale: f32,
     /// Temporary order shown while dragging pinned folders.
     pub pinned_drag_preview: Option<PinnedDragPreview>,
+    /// Row reorder drag in progress, if any.
+    pub row_drag: Option<RowDrag>,
     /// Temporary order of section view ids while dragging any section header.
     pub section_order_preview: Option<Vec<String>>,
     /// Optional sidebar background tint hex color (`#RRGGBB`).
@@ -380,6 +393,7 @@ impl Default for SidebarView {
             drop_hover_section: None,
             drop_scale: 1.0,
             pinned_drag_preview: None,
+            row_drag: None,
             section_order_preview: None,
             background_color: None,
             accent_color: None,
@@ -474,6 +488,7 @@ impl SidebarView {
             drop_hover_section: None,
             drop_scale: 1.0,
             pinned_drag_preview: None,
+            row_drag: None,
             section_order_preview: None,
             background_color: None,
             accent_color: None,
@@ -1500,6 +1515,93 @@ fn section(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Press on a reorderable sidebar row: remember where it started.
+pub(crate) fn row_drag_down(s: &mut AppState, section_id: &str, row_id: &str, y: f32) {
+    let start_index = s
+        .shell
+        .sidebar
+        .sections
+        .iter()
+        .find(|sec| sec.id == section_id)
+        .and_then(|sec| sec.rows.iter().position(|row| row.id == row_id));
+    s.shell.sidebar.row_drag = start_index.map(|start_index| RowDrag {
+        section_id: section_id.to_owned(),
+        row_id: row_id.to_owned(),
+        start_y: y,
+        start_index,
+        active: false,
+    });
+}
+
+/// Pointer moved during a row reorder drag: past the threshold the row
+/// follows the pointer live, swapping places with its neighbours.
+pub(crate) fn row_drag_move(s: &mut AppState, y: f32, row_h: f32, tx: &mut Tx) {
+    let Some(drag) = s.shell.sidebar.row_drag.clone() else {
+        return;
+    };
+    let dy = y - drag.start_y;
+    if !drag.active && dy.abs() < crate::files_drag::MANUAL_THRESHOLD {
+        return;
+    }
+    if let Some(current) = &mut s.shell.sidebar.row_drag {
+        current.active = true;
+    }
+    let Some(sec) = s
+        .shell
+        .sidebar
+        .sections
+        .iter_mut()
+        .find(|sec| sec.id == drag.section_id)
+    else {
+        return;
+    };
+    let Some(from) = sec.rows.iter().position(|row| row.id == drag.row_id) else {
+        return;
+    };
+    let slot = (row_h + 1.0).max(1.0);
+    let target = (drag.start_index as i32 + (dy / slot).round() as i32)
+        .clamp(0, sec.rows.len().saturating_sub(1) as i32) as usize;
+    if target != from {
+        let row = sec.rows.remove(from);
+        sec.rows.insert(target, row);
+        tx.animated();
+    }
+}
+
+/// Pointer released: persist the new order (Places order / pinned paths).
+pub(crate) fn row_drag_up(s: &mut AppState, cancelled: bool, tx: &mut Tx) {
+    let Some(drag) = s.shell.sidebar.row_drag.take() else {
+        return;
+    };
+    if !drag.active {
+        return;
+    }
+    if cancelled {
+        // Restore the saved order.
+        if drag.section_id == "medium-places" {
+            super::shell::dalil_medium::rebuild_places(s);
+        } else {
+            sidebar_sections::rebuild_sections(s);
+        }
+    } else {
+        sidebar_sections::persist_row_order(s, &drag.section_id);
+    }
+    tx.animated();
+}
+
+/// Attach the manual reorder drag to a sidebar row element.
+fn reorder_drag(el: El, section_id: String, row_id: String, row_h: f32) -> El {
+    el.on_drag(move |s: &mut AppState, d, tx| {
+        let y = d.window[1];
+        match d.phase {
+            rune::Phase::Down => row_drag_down(s, &section_id, &row_id, y),
+            rune::Phase::Move => row_drag_move(s, y, row_h, tx),
+            rune::Phase::Up => row_drag_up(s, d.cancelled(), tx),
+        }
+    })
+}
+
+
 fn row_view(
     s: &AppState,
     r: &SidebarRowView,
@@ -1758,28 +1860,7 @@ fn row_view(
     }
     if let Some(raw) = custom_raw {
         let path = PathBuf::from(&r.id);
-        let drag_path = path.clone();
-        let drag_raw = raw.clone();
         line = line
-            .on_drag_payload(move |_s: &AppState| {
-                Some(rune::DragPayload::new(
-                    sidebar_sections::SectionFolderDrag {
-                        section_id: drag_raw.clone(),
-                        path: drag_path.clone(),
-                    },
-                ))
-            })
-            .drag_preview({
-                let label = r.label.clone();
-                move |_s: &AppState| {
-                    row()
-                        .px(10.0)
-                        .py(5.0)
-                        .radius(theme::RADIUS_MD)
-                        .fill(p.surface_active.ink())
-                        .child(txt(label.clone(), TYPE_BODY, p.text_primary.ink()))
-                }
-            })
             .accepts_payload({
                 let target = path.clone();
                 move |st: &AppState, payload: &rune::DragPayload| {
@@ -1899,27 +1980,6 @@ fn row_view(
         // get Open / Open in New Tab / Rename / Remove from Sidebar.
         // Dragging the row itself reorders Places (saved in config).
         let path = PathBuf::from(&r.id);
-        {
-            let drag_path = path.clone();
-            let label = r.label.clone();
-            line = line
-                .on_drag_payload(move |_s: &AppState| {
-                    Some(rune::DragPayload::new(
-                        sidebar_sections::SectionFolderDrag {
-                            section_id: "medium-places".into(),
-                            path: drag_path.clone(),
-                        },
-                    ))
-                })
-                .drag_preview(move |_s: &AppState| {
-                    row()
-                        .px(10.0)
-                        .py(5.0)
-                        .radius(theme::RADIUS_MD)
-                        .fill(p.surface_active.ink())
-                        .child(txt(label.clone(), TYPE_BODY, p.text_primary.ink()))
-                });
-        }
         if !disabled {
             let anchor = format!("sidebar/place/{}", path.display());
             line = crate::files_drag::manual_target(
@@ -1987,6 +2047,9 @@ fn row_view(
         }
     }
 
+    if sidebar_sections::raw_id(section_id).is_some() || section_id == "medium-places" {
+        line = reorder_drag(line, section_id.to_owned(), r.id.clone(), row_h);
+    }
     line
 }
 
@@ -2190,5 +2253,57 @@ mod drop_tests {
             assert_eq!(folder_slot(last + r * 0.5, h, r), 5);
             assert_eq!(folder_slot(last + r - 1.0, h, r), 5);
         }
+    }
+
+    #[test]
+    fn dragging_a_places_row_reorders_and_persists() {
+        // Mohamed's case: grabbing a sidebar row and dragging it up must
+        // move it (manual pointer drag, not the Wayland-dead payload drag).
+        let root =
+            std::env::temp_dir().join(format!("dalil-row-reorder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for name in ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"] {
+            std::fs::create_dir_all(root.join(name)).unwrap();
+        }
+        let row = |id: &str| SidebarRowView {
+            id: id.into(),
+            label: id.into(),
+            ..SidebarRowView::default()
+        };
+        let mut state = AppState {
+            config: Some(dalil_core::config::ConfigFile::load(
+                root.join("config.toml"),
+            )),
+            ..AppState::default()
+        };
+        state.home = Some(root.clone());
+        let (home_id, videos_id, documents_id) = (
+            root.display().to_string(),
+            root.join("Videos").display().to_string(),
+            root.join("Documents").display().to_string(),
+        );
+        state.shell.sidebar.sections.push(SidebarSectionView {
+            id: "medium-places".into(),
+            title: "Places".into(),
+            rows: vec![row(&home_id), row(&videos_id), row(&documents_id)],
+            ..SidebarSectionView::default()
+        });
+        let mut tx = Tx::default();
+        // Grab Documents (index 2) and drag up two rows.
+        row_drag_down(&mut state, "medium-places", &documents_id, 200.0);
+        row_drag_move(&mut state, 200.0 - 2.0 * 33.0, 32.0, &mut tx);
+        row_drag_up(&mut state, false, &mut tx);
+        let order: Vec<&str> = state.shell.sidebar.sections[0]
+            .rows
+            .iter()
+            .map(|r| r.id.as_str())
+            .collect();
+        assert_eq!(&order[..3], [documents_id.as_str(), home_id.as_str(), videos_id.as_str()]);
+        assert_eq!(
+            state.config.as_ref().unwrap().config().sidebar.places_order,
+            vec![documents_id, home_id, videos_id],
+            "new order persisted in config"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
