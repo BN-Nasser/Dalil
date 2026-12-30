@@ -38,7 +38,10 @@ Vendored components under `vendor/` keep their own licenses and copyright
 notices. The Dalil name, icon (dark folder with a gold crescent), Arabic
 localization, and the features ported from Lunar/Dalil are this project's
 own, under the same MIT license. All 301 embedded file-type icons are
-original Dalil artwork (see `assets/file-types/README.md`).
+original Dalil artwork (see `assets/file-types/README.md`). The embedded
+folder artwork (`assets/folder/folder.svg`) is the real folder icon from
+the GNOME **Adwaita icon theme**, used under CC BY-SA 3.0 and recolored
+at runtime; see [`assets/folder/NOTICE.md`](assets/folder/NOTICE.md).
 
 ## What Dalil does
 
