@@ -628,6 +628,7 @@
   "ops.open_terminal": "افتح التيرمينال هنا",
   "ops.open_with": "افتح باستخدام…",
   "ops.open_with_none": "No application can افتح ده ملف",
+  "ops.pasted_image": "تم لصق {{name}}",
   "ops.paste": "الصق",
   "ops.progress.bytes": "{{done}} من {{total}}",
   "ops.progress.cancel": "إلغاء",
