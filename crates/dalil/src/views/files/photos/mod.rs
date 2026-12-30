@@ -849,6 +849,9 @@ fn photo_tile<S: FilesHost>(
     if f.focused && f.pane_focused {
         tile = tile.outline(1.0, 1.0, p.focus_ring.to_rune());
     }
+    if f.drag_over {
+        tile = tile.outline(2.0, 1.0, p.accent.to_rune());
+    }
 
     let art = || match &thumb {
         // Uncropped: the tile already has the picture's own aspect ratio.
@@ -906,6 +909,13 @@ fn photo_tile<S: FilesHost>(
         tile = tile.opacity(0.55);
     } else if f.hidden {
         tile = tile.opacity(0.7);
+    }
+    if !entry.kind.is_dir() {
+        tile = super::attach_file_group_drop::<S>(
+            tile,
+            &path,
+            super::entry_anchor_key(dalil_core::ViewMode::Photos, &path),
+        );
     }
     S::pane_drag_source(tile, pane, &path)
 }

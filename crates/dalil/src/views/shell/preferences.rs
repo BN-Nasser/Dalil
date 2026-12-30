@@ -22,11 +22,23 @@ pub enum SettingsTab {
     Updates,
 }
 
+/// Sub-tab inside Appearance, so theme, folders, background and colors
+/// each get their own premium page instead of one long scroll.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AppearanceTab {
+    #[default]
+    Theme,
+    Folders,
+    Background,
+    Colors,
+}
+
 #[derive(Clone, Debug)]
 pub enum Panel {
     Settings {
         config: Box<Config>,
         tab: SettingsTab,
+        appearance_tab: AppearanceTab,
     },
     Shortcuts,
     Saving(Box<AppearanceConfig>),
@@ -156,6 +168,7 @@ pub fn open(s: &mut AppState, settings: bool) {
         Panel::Settings {
             config: Box::new(config),
             tab: SettingsTab::General,
+            appearance_tab: AppearanceTab::default(),
         }
     };
     s.shell.overlays.preferences = Some(panel);
@@ -424,6 +437,13 @@ pub fn switch_tab(s: &mut AppState, next: SettingsTab) {
     s.shell.overlays.window.choice.close();
     if let Some(Panel::Settings { tab, .. }) = &mut s.shell.overlays.preferences {
         *tab = next;
+    }
+}
+
+pub fn switch_appearance_tab(s: &mut AppState, next: AppearanceTab) {
+    s.shell.overlays.window.choice.close();
+    if let Some(Panel::Settings { appearance_tab, .. }) = &mut s.shell.overlays.preferences {
+        *appearance_tab = next;
     }
 }
 
@@ -995,8 +1015,13 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                 .on_escape(close),
             )
         }
-        Panel::Settings { config: c, tab } => {
+        Panel::Settings {
+            config: c,
+            tab,
+            appearance_tab,
+        } => {
             let active_tab = *tab;
+            let appearance_tab = *appearance_tab;
             let section_title = match active_tab {
                 SettingsTab::General => t("settings.tab.general"),
                 SettingsTab::Colors => t("settings.tab.appearance"),
@@ -1361,67 +1386,80 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                             txt(glass_percent, TYPE_SMALL, p.text_secondary.ink()).min_w(36.0),
                         );
 
-                    // All-folders color presets (per-folder via context menu).
+                    // All-folders color: a visual library of folders in
+                    // every preset color, picked by sight, not by name.
                     let folder_title = t("settings.colors.folder_color");
-                    let preset_names: Vec<String> =
-                        std::iter::once(t("settings.colors.folder_gold"))
-                            .chain(
-                                dalil_core::easy::FOLDER_COLOR_PRESETS
-                                    .iter()
-                                    .map(|(name, _)| (*name).to_owned()),
-                            )
-                            .collect();
-                    let folder_index = match &c.appearance.folder_color {
-                        None => 0,
-                        Some(hex) => dalil_core::easy::FOLDER_COLOR_PRESETS
-                            .iter()
-                            .position(|(_, preset)| preset.eq_ignore_ascii_case(hex))
-                            .map_or(0, |i| i + 1),
-                    };
-                    let folder_select = form.select(
-                        "settings-folder-color",
-                        &folder_title,
-                        &preset_names.iter().map(String::as_str).collect::<Vec<_>>(),
-                        folder_index,
-                        |s, i| {
-                            if let Some(Panel::Settings { config: d, .. }) =
-                                &mut s.shell.overlays.preferences
-                            {
-                                d.appearance.folder_color = if i == 0 {
-                                    None
-                                } else {
-                                    dalil_core::easy::FOLDER_COLOR_PRESETS
-                                        .get(i - 1)
-                                        .map(|(_, hex)| (*hex).to_owned())
-                                };
+                    let mut folder_color_grid = col().w_full().gap(6.0).center();
+                    let folder_choices: Vec<Option<(&str, &str)>> = std::iter::once(None)
+                        .chain(
+                            dalil_core::easy::FOLDER_COLOR_PRESETS
+                                .iter()
+                                .map(|preset| Some(*preset)),
+                        )
+                        .collect();
+                    for chunk in folder_choices.chunks(6) {
+                        let mut grid_row = row().gap(6.0).center_y();
+                        for choice in chunk {
+                            let (name, hex) = match choice {
+                                None => (t("settings.colors.folder_gold"), None),
+                                Some((name, hex)) => ((*name).to_owned(), Some(*hex)),
+                            };
+                            let selected = match hex {
+                                None => c.appearance.folder_color.is_none(),
+                                Some(hex) => c
+                                    .appearance
+                                    .folder_color
+                                    .as_deref()
+                                    .is_some_and(|v| v.eq_ignore_ascii_case(hex)),
+                            };
+                            let picked = hex.map(str::to_owned);
+                            let color = hex
+                                .and_then(theme::Color::parse_hex)
+                                .unwrap_or_else(|| theme::Color::from_hex("#F3B953"));
+                            let mut cell = col()
+                                .key(format!(
+                                    "settings-folder-color-{}",
+                                    hex.unwrap_or("default")
+                                ))
+                                .size(58.0, 62.0)
+                                .center()
+                                .gap(2.0)
+                                .radius(theme::RADIUS_MD)
+                                .focusable(true)
+                                .role("button")
+                                .label(name.clone())
+                                .help(name.clone())
+                                .cursor(rune::Cursor::Pointer)
+                                .hover_fill(p.surface_hover.ink())
+                                .on_press(move |s: &mut AppState| {
+                                    if let Some(Panel::Settings { config: d, .. }) =
+                                        &mut s.shell.overlays.preferences
+                                    {
+                                        d.appearance.folder_color = picked.clone();
+                                    }
+                                })
+                                .child(crate::views::glyph(
+                                    crate::views::files::folder_style_icon(
+                                        c.appearance.folder_icon_style,
+                                    ),
+                                    38.0,
+                                    color.ink(),
+                                ))
+                                .child(
+                                    txt(name, TYPE_MICRO, p.text_secondary.ink())
+                                        .max_w(54.0)
+                                        .truncate(),
+                                );
+                            if selected {
+                                cell = cell.fill(p.accent_muted.ink()).border(1.5, p.accent.ink());
                             }
-                        },
-                    );
+                            grid_row = grid_row.child(cell);
+                        }
+                        folder_color_grid = folder_color_grid.child(grid_row);
+                    }
 
                     // Folder icon library: embedded styles, live preview strip.
                     let style_title = t("settings.folder_icon.title");
-                    let style_names: Vec<String> = dalil_core::config::FolderIconStyle::ALL
-                        .iter()
-                        .map(|style| t(&format!("settings.folder_icon.{}", style.name())))
-                        .collect();
-                    let style_index = dalil_core::config::FolderIconStyle::ALL
-                        .iter()
-                        .position(|style| *style == c.appearance.folder_icon_style)
-                        .unwrap_or(0);
-                    let style_select = form.select(
-                        "settings-folder-icon-style",
-                        &style_title,
-                        &style_names.iter().map(String::as_str).collect::<Vec<_>>(),
-                        style_index,
-                        |s, i| {
-                            if let Some(Panel::Settings { config: d, .. }) =
-                                &mut s.shell.overlays.preferences
-                            {
-                                d.appearance.folder_icon_style =
-                                    dalil_core::config::FolderIconStyle::ALL[i];
-                            }
-                        },
-                    );
                     let preview_color = c
                         .appearance
                         .folder_color
@@ -1453,11 +1491,21 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                                         d.appearance.folder_icon_style = picked;
                                     }
                                 })
-                                .child(crate::views::glyph(
-                                    crate::views::files::folder_style_icon(*style),
-                                    34.0,
-                                    preview_color.ink(),
-                                ));
+                                .child(if *style == dalil_core::config::FolderIconStyle::Yaru {
+                                    crate::views::files::yaru_folder_icon(
+                                        34.0,
+                                        c.appearance
+                                            .folder_color
+                                            .as_deref()
+                                            .and_then(theme::Color::parse_hex),
+                                    )
+                                } else {
+                                    crate::views::glyph(
+                                        crate::views::files::folder_style_icon(*style),
+                                        34.0,
+                                        preview_color.ink(),
+                                    )
+                                });
                             if selected {
                                 cell = cell.fill(p.accent_muted.ink()).border(1.5, p.accent.ink());
                             }
@@ -1648,11 +1696,66 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                         );
                     }
 
-                    col()
+                    // Appearance sub-tabs: Theme / Folders / Background /
+                    // Colors & Glass, each its own page.
+                    let mut subtab_bar = row()
+                        .key("preferences/appearance-tabs")
+                        .w_full()
+                        .gap(6.0)
+                        .center_y()
+                        .padding(6.0)
+                        .radius(theme::RADIUS_LG)
+                        .fill(p.surface_overlay.ink());
+                    for (tab_id, label_key) in [
+                        (AppearanceTab::Theme, "settings.appearance.theme_tab"),
+                        (AppearanceTab::Folders, "settings.appearance.folders_tab"),
+                        (
+                            AppearanceTab::Background,
+                            "settings.appearance.background_tab",
+                        ),
+                        (AppearanceTab::Colors, "settings.appearance.colors_tab"),
+                    ] {
+                        let selected = appearance_tab == tab_id;
+                        let mut chip = row()
+                            .key(format!("settings-appearance-tab-{label_key}"))
+                            .grow(1.0)
+                            .h(34.0)
+                            .center()
+                            .radius(theme::RADIUS_MD)
+                            .focusable(true)
+                            .role("button")
+                            .label(t(label_key))
+                            .cursor(rune::Cursor::Pointer)
+                            .hover_fill(p.surface_hover.ink())
+                            .on_press(move |s: &mut AppState| {
+                                if let Some(Panel::Settings { appearance_tab, .. }) =
+                                    &mut s.shell.overlays.preferences
+                                {
+                                    *appearance_tab = tab_id;
+                                }
+                            })
+                            .child(txt(
+                                t(label_key),
+                                TYPE_BODY_MEDIUM,
+                                if selected {
+                                    p.accent.ink()
+                                } else {
+                                    p.text_secondary.ink()
+                                },
+                            ));
+                        if selected {
+                            chip = chip.fill(p.accent_muted.ink()).border(1.5, p.accent.ink());
+                        }
+                        subtab_bar = subtab_bar.child(chip);
+                    }
+
+                    let mut body = col()
                         .key("preferences/colors")
                         .w_full()
                         .gap(12.0)
-                        .child(
+                        .child(subtab_bar);
+                    body = match appearance_tab {
+                        AppearanceTab::Theme => body.child(
                             look.group(&t("settings.theme"))
                                 .py(4.)
                                 .child(look.row(&mode_title, mode_select))
@@ -1661,7 +1764,6 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                                 .child(rune_settings::divider(look.border))
                                 .child(look.row(&sidebar_title, sidebar_swatches))
                                 .child(rune_settings::divider(look.border))
-                                // Taller than a plain row: the buttons need air around them.
                                 .child(
                                     look.row(
                                         &t("settings.colors.background_image"),
@@ -1669,16 +1771,17 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                                     )
                                     .py(8.0),
                                 ),
-                        )
-                        .child(
-                            look.group(&style_title)
-                                .py(4.)
-                                .child(look.row(&style_title, style_select))
-                                .child(preview_strip)
-                                .child(rune_settings::divider(look.border))
-                                .child(look.row(&crescent_title, crescent_toggle)),
-                        )
-                        .child(
+                        ),
+                        AppearanceTab::Folders => body
+                            .child(
+                                look.group(&style_title)
+                                    .py(4.)
+                                    .child(preview_strip)
+                                    .child(rune_settings::divider(look.border))
+                                    .child(look.row(&crescent_title, crescent_toggle)),
+                            )
+                            .child(look.group(&folder_title).py(4.).child(folder_color_grid)),
+                        AppearanceTab::Background => body.child(
                             look.group(&backdrop_title)
                                 .py(4.)
                                 .child(backdrop_grid)
@@ -1705,8 +1808,8 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                                             }),
                                     ),
                                 ),
-                        )
-                        .child(
+                        ),
+                        AppearanceTab::Colors => body.child(
                             look.group(&t("settings.colors.title"))
                                 .py(4.)
                                 .child(accent_wheel)
@@ -1715,10 +1818,10 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                                 .child(rune_settings::divider(look.border))
                                 .child(look.row(&opacity_title, opacity_controls))
                                 .child(rune_settings::divider(look.border))
-                                .child(look.row(&glass_title, glass_controls))
-                                .child(rune_settings::divider(look.border))
-                                .child(look.row(&folder_title, folder_select)),
-                        )
+                                .child(look.row(&glass_title, glass_controls)),
+                        ),
+                    };
+                    body
                 }
                 SettingsTab::Files => {
                     let folder_sizes_title = t("settings.folder_sizes");

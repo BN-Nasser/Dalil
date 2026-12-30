@@ -23,5 +23,6 @@ pub use store::{
 };
 pub use workspace::{
     DEFAULT_SPLIT_RATIO, LayoutPreset, MAX_PANES_PER_TAB, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO,
-    Workspace, WorkspaceError, clamp_ratio, pane_count, pane_leaves, tab_title_for_path,
+    Workspace, WorkspaceError, clamp_ratio, dir_for_open, pane_count, pane_leaves,
+    tab_title_for_path,
 };

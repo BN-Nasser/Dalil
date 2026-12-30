@@ -267,6 +267,12 @@ fn row_el<S: FilesHost>(s: &S, i: usize, row_h: f32) -> El {
             super::entry_anchor_key(ViewMode::List, &entry.path),
             None,
         );
+    } else {
+        r = super::attach_file_group_drop::<S>(
+            r,
+            &entry.path,
+            super::entry_anchor_key(ViewMode::List, &entry.path),
+        );
     }
     r.on_double_press(move |s: &mut S, tx: &mut Tx| s.open_path(&open_path, tx))
         .on_secondary_press(move |s: &mut S, press, tx| {

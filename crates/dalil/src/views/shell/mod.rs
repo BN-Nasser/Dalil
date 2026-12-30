@@ -1143,10 +1143,14 @@ mod tests {
         on_big_stack(|| {
             let mut rt = app_runtime(ShellView::sample());
             rt.update(|s, tx| preferences::launch(s, tx, true));
-            if let Some(preferences::Panel::Settings { tab, .. }) =
-                &mut rt.state.shell.overlays.preferences
+            if let Some(preferences::Panel::Settings {
+                tab,
+                appearance_tab,
+                ..
+            }) = &mut rt.state.shell.overlays.preferences
             {
                 *tab = preferences::SettingsTab::Colors;
+                *appearance_tab = preferences::AppearanceTab::Colors;
             }
             rt.with_window("settings", |rt| {
                 let _ = rt.frame(0.0);
@@ -4011,6 +4015,114 @@ mod tests {
                 || destination.is_file() && !source.exists(),
             );
             assert_eq!(std::fs::read(&destination).unwrap(), b"hello");
+        });
+    }
+
+    #[test]
+    fn dragging_a_file_onto_a_file_groups_both_in_a_new_folder() {
+        on_big_stack(|| {
+            let tree = TempTree::new("group-drop");
+            let root = tree.path();
+            let source = root.join("Screencast one.mp4");
+            let target = root.join("Screencast two.mp4");
+            std::fs::write(&source, b"one").unwrap();
+            std::fs::write(&target, b"two").unwrap();
+
+            let state = drag_state(
+                root,
+                vec![entry(0, source.clone()), entry(1, target.clone())],
+            );
+            let mut rt = runtime_with(state);
+            let source_key = format!("handle/{}", source.display());
+            start_drag_from(&mut rt, &source_key);
+            let target_key = format!("details/{}", target.display());
+            let (x, y) = hover_row(&mut rt, &target_key);
+            assert_eq!(
+                rt.state.drag.target.as_deref(),
+                Some(target.as_path()),
+                "the file under the drag is the grouping target"
+            );
+            rt.pointer_up(x, y);
+            let _ = rt.frame(0.016);
+            let folder = root.join("New Folder");
+            wait_for(
+                "both files land in the new folder",
+                Duration::from_secs(10),
+                || {
+                    folder.join("Screencast one.mp4").is_file()
+                        && folder.join("Screencast two.mp4").is_file()
+                        && !source.exists()
+                        && !target.exists()
+                },
+            );
+            assert_eq!(
+                std::fs::read(folder.join("Screencast one.mp4")).unwrap(),
+                b"one"
+            );
+            assert_eq!(
+                std::fs::read(folder.join("Screencast two.mp4")).unwrap(),
+                b"two"
+            );
+        });
+    }
+
+    #[test]
+    fn every_places_row_opens_and_missing_videos_is_recreated() {
+        on_big_stack(|| {
+            let tree = TempTree::new("places-click");
+            let home = tree.path().to_path_buf();
+            // Videos deliberately missing, like a machine whose recordings
+            // live in ~/Screencasts instead.
+            for name in ["Desktop", "Documents", "Downloads", "Music", "Pictures"] {
+                std::fs::create_dir_all(home.join(name)).unwrap();
+            }
+            let mut state = drag_state(&home, Vec::new());
+            state.home = Some(home.clone());
+            state.shell.sidebar = discover_sidebar();
+            super::dalil_medium::rebuild_places(&mut state);
+            assert!(
+                home.join("Videos").is_dir(),
+                "missing standard place is recreated"
+            );
+            state.sync_shell();
+            let mut rt = runtime_with(state);
+            for name in [
+                "Desktop",
+                "Documents",
+                "Downloads",
+                "Music",
+                "Pictures",
+                "Videos",
+            ] {
+                let place = home.join(name);
+                let key = format!("sidebar/row/{}", place.display());
+                let (x, y) =
+                    element_center(&rt, &key).unwrap_or_else(|| panic!("missing row {key}"));
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+                let _ = rt.frame(0.016);
+                let current = rt
+                    .state
+                    .workspace
+                    .active_pane()
+                    .map(|pane| pane.nav.current.clone());
+                assert_eq!(current.as_deref(), Some(place.as_path()), "{name} opens");
+            }
+            // Home row too.
+            let key = format!("sidebar/row/{}", home.display());
+            let (x, y) = element_center(&rt, &key).unwrap_or_else(|| panic!("missing row {key}"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            let _ = rt.frame(0.016);
+            assert_eq!(
+                rt.state
+                    .workspace
+                    .active_pane()
+                    .map(|pane| pane.nav.current.clone())
+                    .as_deref(),
+                Some(home.as_path()),
+                "Home opens"
+            );
         });
     }
 

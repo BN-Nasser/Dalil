@@ -16,6 +16,8 @@ pub struct Launch {
     pub recovery: Option<JournalRecovery>,
     pub restored: bool,
     pub outcome: RestoreOutcome,
+    /// File passed on the command line: select it in its parent folder.
+    pub reveal: Option<PathBuf>,
     pub notices: Vec<String>,
     pub places: crate::views::sidebar::SidebarView,
     pub bookmarks: dalil_core::bookmarks::BookmarkLibrary,
@@ -78,7 +80,9 @@ fn load(
         Some(snapshot) => session::restore(&snapshot, mode, &home),
         None => session::restore_from_toml(None, mode, &home),
     };
-    open_requested_folder(&mut outcome.workspace, restored, requested);
+    let reveal = open_requested_folder(&mut outcome.workspace, restored, requested);
+    #[cfg(target_os = "linux")]
+    repair_local_desktop_entry(&home);
     let places = crate::views::shell::discover_sidebar();
     let kdeconnect_available = dalil_core::kdeconnect::available();
     let core = wake
@@ -93,6 +97,7 @@ fn load(
         recovery,
         restored,
         outcome,
+        reveal,
         notices,
         places,
         bookmarks,
@@ -142,24 +147,87 @@ pub fn load_fixture(s: &AppState) -> Launch {
 }
 
 // %f supplies one absolute local path. Leave Rune flags and the real home alone.
+// A file path opens its parent folder and returns the file to select there;
+// it must never become a "not a directory" tab.
 fn open_requested_folder(
     workspace: &mut session::Workspace,
     restored: bool,
     requested: Option<PathBuf>,
-) {
-    let Some(path) = requested.filter(|path| path.is_absolute()) else {
-        return;
-    };
+) -> Option<PathBuf> {
+    let path = requested.filter(|path| path.is_absolute())?;
+    let reveal = (path.exists() && !path.is_dir()).then(|| path.clone());
+    let dir = session::dir_for_open(&path);
     if workspace
         .active_pane()
-        .is_some_and(|pane| pane.dir.path == path)
+        .is_some_and(|pane| pane.dir.path == dir)
     {
-        return;
+        return reveal;
     }
     if !restored {
         *workspace = session::Workspace::new();
     }
-    workspace.open_tab(path, dalil_core::ViewMode::Details);
+    workspace.open_tab(dir, dalil_core::ViewMode::Details);
+    reveal
+}
+
+/// A stale per-user `dalil.desktop` (left by an old manual install) shadows
+/// the packaged launcher, so the dock icon starts an old binary while the
+/// terminal starts the new one. Point its Exec lines at the running binary.
+#[cfg(target_os = "linux")]
+fn repair_local_desktop_entry(home: &std::path::Path) {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let data_home = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".local/share"));
+    let entry = data_home.join("applications/dalil.desktop");
+    repair_desktop_entry_at(&entry, &exe);
+}
+
+/// Rewrite `Exec=` lines in `entry` that launch a different dalil binary
+/// than `exe`. `Exec=dalil ...` (PATH lookup) and an already-correct entry
+/// are left alone. Returns whether the file changed.
+#[cfg(any(target_os = "linux", test))]
+fn repair_desktop_entry_at(entry: &std::path::Path, exe: &std::path::Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(entry) else {
+        return false;
+    };
+    let exe_text = exe.display().to_string();
+    let mut changed = false;
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("Exec=") {
+            let program = rest
+                .trim()
+                .trim_start_matches('"')
+                .split(['"', ' '])
+                .next()
+                .unwrap_or_default();
+            let stale = program != "dalil"
+                && program != exe_text
+                && std::path::Path::new(program)
+                    .file_name()
+                    .is_some_and(|name| name == "dalil" || name == "lunar");
+            if stale {
+                let args = if rest.contains("%f") || rest.contains("%F") {
+                    " %f"
+                } else {
+                    ""
+                };
+                out.push_str(&format!("Exec=\"{exe_text}\"{args}\n"));
+                changed = true;
+                continue;
+            }
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    if changed {
+        let _ = std::fs::write(entry, out);
+    }
+    changed
 }
 
 #[cfg(all(test, unix))]
@@ -185,5 +253,42 @@ mod tests {
                 assert_eq!(workspace.tabs().len(), if restored { 2 } else { 1 });
             }
         }
+    }
+
+    #[test]
+    fn desktop_file_opens_parent_folder_and_reveals_the_file() {
+        let dir = std::env::temp_dir().join(format!("dalil-open-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Screencast.mp4");
+        std::fs::write(&file, "x").unwrap();
+        let mut workspace = session::Workspace::new();
+        let reveal = open_requested_folder(&mut workspace, false, Some(file.clone()));
+        assert_eq!(reveal, Some(file));
+        assert_eq!(workspace.active_pane().unwrap().dir.path, dir);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stale_local_desktop_entry_is_repointed_at_the_running_binary() {
+        let dir = std::env::temp_dir().join(format!("dalil-desktop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let entry = dir.join("dalil.desktop");
+        std::fs::write(
+            &entry,
+            "[Desktop Entry]\nExec=/home/mo/.local/bin/dalil %f\nIcon=dalil\n\n[Desktop Action new-window]\nExec=/home/mo/.local/bin/lunar\n",
+        )
+        .unwrap();
+        let exe = PathBuf::from("/usr/bin/dalil");
+        assert!(repair_desktop_entry_at(&entry, &exe));
+        let text = std::fs::read_to_string(&entry).unwrap();
+        assert!(text.contains("Exec=\"/usr/bin/dalil\" %f"), "{text}");
+        assert!(text.contains("Exec=\"/usr/bin/dalil\"\n"), "{text}");
+        // Already correct: no further change. PATH lookup stays untouched.
+        assert!(!repair_desktop_entry_at(&entry, &exe));
+        std::fs::write(&entry, "[Desktop Entry]\nExec=dalil %f\n").unwrap();
+        assert!(!repair_desktop_entry_at(&entry, &exe));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

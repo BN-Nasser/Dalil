@@ -528,6 +528,12 @@ fn row_el<S: FilesHost>(
             super::entry_anchor_key(dalil_core::ViewMode::Details, &entry.path),
             None,
         );
+    } else {
+        r = super::attach_file_group_drop::<S>(
+            r,
+            &entry.path,
+            super::entry_anchor_key(dalil_core::ViewMode::Details, &entry.path),
+        );
     }
     r.on_secondary_press(move |s: &mut S, press, tx| {
         let exists = {

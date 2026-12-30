@@ -627,7 +627,17 @@ pub fn rebuild_places(s: &mut AppState) {
     let badges = medium::place_badges(&home);
     let mut rows: Vec<SidebarRowView> = Vec::new();
     for place in medium::xdg_places(&home) {
-        if place.key == "templates" || !place.path.is_dir() {
+        if place.key == "templates" {
+            continue;
+        }
+        // Standard places must always open: a missing Videos/Pictures/…
+        // folder (deleted, or never created because recordings live in
+        // ~/Screencasts) is recreated like GNOME's xdg-user-dirs does,
+        // instead of showing a row that fails with "not found".
+        if !place.path.is_dir() {
+            let _ = std::fs::create_dir_all(&place.path);
+        }
+        if !place.path.is_dir() {
             continue;
         }
         let detail = match place.key.as_str() {

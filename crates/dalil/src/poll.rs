@@ -181,6 +181,7 @@ pub(crate) fn install(state: &mut AppState, launch: crate::startup::Launch) {
         recovery,
         restored,
         outcome,
+        reveal,
         notices,
         places,
         bookmarks,
@@ -258,6 +259,12 @@ pub(crate) fn install(state: &mut AppState, launch: crate::startup::Launch) {
 
     state.sync_shell();
     state.activate_visible_panes();
+    if let Some(file) = reveal
+        && let Some(pane) = state.active_pane_id()
+        && let Some(files) = state.files.get_mut(&pane)
+    {
+        files.select_when_listed(file);
+    }
     state.startup = Startup::Ready;
 }
 

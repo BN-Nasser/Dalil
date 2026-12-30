@@ -898,6 +898,23 @@ impl AppState {
             Some(home) => nav::expand_home(&path, home),
             None => path,
         });
+        // A file path (sidebar row, bookmark, external open) lands in its
+        // parent folder with the file selected, never a "not a directory"
+        // error pane.
+        let reveal = (path.exists() && !path.is_dir()).then(|| path.clone());
+        let path = dalil_core::session::dir_for_open(&path);
+        // A standard place (Videos, Pictures, …) that does not exist yet
+        // is created on open instead of failing with "not found" — the
+        // sidebar row may come from a bookmark while recordings actually
+        // live elsewhere (e.g. ~/Screencasts).
+        if !path.exists()
+            && let Some(home) = &self.home
+            && dalil_core::medium::xdg_places(home)
+                .iter()
+                .any(|place| place.path == path)
+        {
+            let _ = std::fs::create_dir_all(&path);
+        }
         self.cancel_results();
         self.ensure_history(pane);
         if record {
@@ -912,6 +929,11 @@ impl AppState {
                 }
                 // Same location: refresh without touching the history stacks.
                 self.start_listing(pane, path);
+                if let Some(file) = reveal
+                    && let Some(files) = self.files.get_mut(&pane)
+                {
+                    files.select_when_listed(file);
+                }
                 return;
             }
         }
@@ -926,6 +948,11 @@ impl AppState {
         }
         self.apply_resolved_view(pane, &path);
         self.start_listing(pane, path);
+        if let Some(file) = reveal
+            && let Some(files) = self.files.get_mut(&pane)
+        {
+            files.select_when_listed(file);
+        }
         self.sync_shell();
         self.session_dirty = true;
     }

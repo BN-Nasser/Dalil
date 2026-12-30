@@ -144,6 +144,9 @@ pub enum DropAction {
         parent_level: Option<usize>,
         spring: bool,
     },
+    /// Drop on a file: create a new folder beside it and move the dragged
+    /// items and that file into it together.
+    Group { path: PathBuf, anchor: String },
     /// Pin dragged folders into a sidebar section (raw section id).
     PinSection { raw: String, section_id: String },
     /// Put dragged items into the drawer.
@@ -508,6 +511,69 @@ pub fn drop_on_target(state: &mut AppState, payload: &FileDrag, target: &Path, c
     let _ = state.run_op(request);
 }
 
+/// Whether dropping `sources` on the file `target` can group them: the
+/// target is an existing file and no source is the target itself or an
+/// ancestor of it.
+pub fn can_group(target: &Path, sources: &[PathBuf]) -> bool {
+    !sources.is_empty()
+        && target.is_file()
+        && !sources
+            .iter()
+            .any(|source| source == target || target.starts_with(source))
+}
+
+/// First free "New Folder" name inside `parent` (localized base name).
+fn group_folder_path(parent: &Path) -> PathBuf {
+    let base = t("ops.new_folder");
+    let mut candidate = parent.join(&base);
+    let mut n = 2;
+    while candidate.exists() {
+        candidate = parent.join(format!("{base} {n}"));
+        n += 1;
+    }
+    candidate
+}
+
+/// Drop on a file: create a new folder beside it and move the dragged
+/// items and that file into it together. The create runs quietly and the
+/// move reports once, so no failure toast appears for a normal grouping.
+pub fn group_on_file(state: &mut AppState, payload: &FileDrag, target: &Path) {
+    state.drag.clear();
+    sync_hover(state);
+    if !can_group(target, &payload.sources) {
+        restore_dragged_paths(state);
+        return;
+    }
+    let Some(parent) = target.parent().map(Path::to_path_buf) else {
+        restore_dragged_paths(state);
+        return;
+    };
+    let folder = group_folder_path(&parent);
+    let create = FsOpRequest {
+        sources: vec![folder.clone()],
+        destination: Destination::Replace(folder.clone()),
+        kind: OpKind::CreateDir,
+        options: Default::default(),
+    };
+    if state.run_quiet_op(create).is_none() {
+        restore_dragged_paths(state);
+        return;
+    }
+    // Operations run one at a time in order, so the folder exists before
+    // the move plans its destination.
+    let mut sources = payload.sources.clone();
+    if !sources.iter().any(|source| source == target) {
+        sources.push(target.to_path_buf());
+    }
+    let request = FsOpRequest {
+        sources,
+        destination: Destination::IntoDir(folder),
+        kind: OpKind::Move,
+        options: Default::default(),
+    };
+    let _ = state.run_op(request);
+}
+
 /// Ends a drag session, discarding any cascade panels and highlights.
 pub fn end_drag(state: &mut AppState) {
     // Cascade panels close with the drag; their rectangles must not
@@ -565,6 +631,7 @@ pub fn clear_folder_rects_except(state: &mut AppState, keep_anchor_prefix: &str)
             spring: true,
             ..
         } => anchor.starts_with(keep_anchor_prefix),
+        DropAction::Group { anchor, .. } => anchor.starts_with(keep_anchor_prefix),
         _ => true,
     });
 }
@@ -579,6 +646,7 @@ fn action_accepts(state: &AppState, payload: &FileDrag, action: &DropAction) -> 
                 can_drop_into(path, &payload.sources)
             }
         }
+        DropAction::Group { path, .. } => can_group(path, &payload.sources),
         DropAction::PinSection { .. } => payload.sources.iter().any(|p| {
             state
                 .entry_kind(p)
@@ -705,6 +773,12 @@ pub fn manual_move(state: &mut AppState, point: (f32, f32), tx: &mut Tx) {
                 } => {
                     hover(state, path, anchor, *parent_level, *spring, false, tx);
                 }
+                DropAction::Group { path, .. } => {
+                    if state.drag.target.as_deref() == Some(path.as_path()) {
+                        state.drag.target = None;
+                        sync_hover(state);
+                    }
+                }
                 DropAction::PinSection { .. } => {
                     state.shell.sidebar.drop_hover_section = None;
                 }
@@ -722,6 +796,10 @@ pub fn manual_move(state: &mut AppState, point: (f32, f32), tx: &mut Tx) {
                     spring,
                 } => {
                     hover(state, path, anchor, *parent_level, *spring, true, tx);
+                }
+                DropAction::Group { path, .. } => {
+                    state.drag.target = Some(path.clone());
+                    sync_hover(state);
                 }
                 DropAction::PinSection { section_id, .. } => {
                     state.shell.sidebar.drop_hover_section = Some(section_id.clone());
@@ -785,6 +863,9 @@ pub fn manual_up(
     match hit.map(|d| d.action) {
         Some(DropAction::Folder { path, .. }) => {
             drop_on_target(state, &manual.payload, &path, copy);
+        }
+        Some(DropAction::Group { path, .. }) => {
+            group_on_file(state, &manual.payload, &path);
         }
         Some(DropAction::PinSection { raw, .. }) => {
             let folders: Vec<PathBuf> = manual

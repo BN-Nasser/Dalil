@@ -134,6 +134,9 @@ pub struct FilesState {
     pub density: Density,
     /// Shared selection, cursor and anchor.
     pub selection: SelectionModel,
+    /// File to select as soon as it appears in the listing (opening a file
+    /// path lands in its parent folder with the file selected).
+    pub pending_select: Option<PathBuf>,
     /// Details-only state (table header, sort, widths).
     pub details: DetailsState,
     /// List-only state.
@@ -192,6 +195,7 @@ impl FilesState {
             mode,
             density: Density::default(),
             selection: SelectionModel::new(),
+            pending_select: None,
             details: DetailsState::new(),
             list: ListState::new(),
             grid: GridState::new(),
@@ -860,11 +864,33 @@ impl FilesPane {
         self.refilter();
     }
 
+    /// Select `path` now if it is listed, otherwise as soon as its listing
+    /// batch arrives. Used when a file path is opened: the pane shows the
+    /// parent folder with the file selected instead of an error.
+    pub fn select_when_listed(&mut self, path: PathBuf) {
+        if self.listing.iter().any(|entry| entry.path == path) {
+            self.files.selection.select_only(&path);
+            self.files.pending_select = None;
+        } else {
+            self.files.pending_select = Some(path);
+        }
+    }
+
     pub fn finish_stream(&mut self) {
         if self.refresh_listing.is_some() {
             return;
         }
         self.stream_generation = None;
+        // A pending selection that never arrived (hidden or deleted file)
+        // must not fire on some later listing.
+        if self
+            .files
+            .pending_select
+            .as_ref()
+            .is_some_and(|path| !self.listing.iter().any(|entry| &entry.path == path))
+        {
+            self.files.pending_select = None;
+        }
         self.prune_after_stream();
     }
 
@@ -1118,6 +1144,7 @@ impl FilesPane {
         );
         self.location = Some(path);
         self.files.selection.clear();
+        self.files.pending_select = None;
         self.files.grid.exit_kind();
         self.files.photos.reset_for_directory();
         self.filter.clear();
@@ -1602,6 +1629,12 @@ impl FilesPane {
     ///
     /// Runs when entries or the filter change, never per frame.
     fn rebuild(&mut self) {
+        if let Some(path) = self.files.pending_select.clone()
+            && self.listing.iter().any(|entry| entry.path == path)
+        {
+            self.files.selection.select_only(&path);
+            self.files.pending_select = None;
+        }
         // Paths that still exist survive; filtered-out ones stay selected on purpose.
         self.files.selection.retain_entries(&self.listing);
         self.refilter();
@@ -2032,6 +2065,19 @@ pub(crate) fn attach_dir_drop<S: FilesHost>(
     })
 }
 
+/// Makes a file row/tile a grouping drop target: dropping dragged items on
+/// it creates a new folder beside it holding both.
+pub(crate) fn attach_file_group_drop<S: FilesHost>(el: El, path: &Path, anchor: String) -> El {
+    let key = format!("drop/{anchor}");
+    let action = crate::files_drag::DropAction::Group {
+        path: path.to_path_buf(),
+        anchor,
+    };
+    el.on_layout(move |s: &mut S, rect: [f32; 4]| {
+        s.note_drop_rect(key.clone(), rect, action.clone(), 10);
+    })
+}
+
 /// Runs one key event through the shared navigation model and reveals the cursor.
 ///
 /// `page` is the number of rows in a viewport; `scroll_key` is the key of the view,
@@ -2216,6 +2262,10 @@ pub fn entry_icon<S: FilesHost>(s: &S, entry: &FileEntry, size: f32) -> El {
                 size,
             );
         }
+        if style == dalil_core::config::FolderIconStyle::Yaru {
+            let icon = yaru_folder_icon(size, s.folder_color(&entry.path));
+            return folder_with_crescent(s, icon, size);
+        }
         let icon = super::glyph(
             folder_style_icon(style),
             size,
@@ -2248,7 +2298,7 @@ pub fn entry_icon<S: FilesHost>(s: &S, entry: &FileEntry, size: f32) -> El {
 pub fn folder_style_icon(style: dalil_core::config::FolderIconStyle) -> &'static rune::Icon {
     use dalil_core::config::FolderIconStyle as S;
     match style {
-        S::Classic => &super::icons::FOLDER_SOLID,
+        S::Classic | S::Yaru => &super::icons::FOLDER_SOLID,
         S::Outline => &super::icons::FOLDER,
         S::Rounded => &super::icons::FOLDER_ROUNDED,
         S::Minimal => &super::icons::FOLDER_MINIMAL,
@@ -2261,6 +2311,40 @@ pub fn folder_style_icon(style: dalil_core::config::FolderIconStyle) -> &'static
         S::Lock => &super::icons::FOLDER_LOCK_STYLE,
         S::Gem => &super::icons::FOLDER_GEM_STYLE,
     }
+}
+
+/// Ubuntu Yaru folder: warm gray body with the orange tab, drawn in two
+/// tones. A chosen folder color tints the body; the tab stays Yaru orange.
+pub fn yaru_folder_icon(size: f32, body: Option<crate::theme::Color>) -> El {
+    let body = body.unwrap_or_else(|| crate::theme::Color::from_hex("#AEA79F"));
+    let front = body.mix(crate::theme::Color::from_hex("#FFFFFF"), 0.18);
+    let orange = crate::theme::Color::from_hex("#E95420");
+    let radius = (size * 0.10).max(2.0);
+    el().size(size, size)
+        .child(
+            el().pin(Some(size * 0.04), Some(size * 0.14), None, None)
+                .size(size * 0.46, size * 0.30)
+                .radius(radius)
+                .fill(orange.to_rune()),
+        )
+        .child(
+            el().pin(Some(0.0), Some(size * 0.24), None, None)
+                .size(size, size * 0.70)
+                .radius(radius)
+                .fill(body.to_rune()),
+        )
+        .child(
+            el().pin(Some(0.0), Some(size * 0.38), None, None)
+                .size(size, size * 0.56)
+                .radius(radius)
+                .fill(front.to_rune()),
+        )
+        .child(
+            el().pin(Some(0.0), Some(size * 0.88), None, None)
+                .size(size, (size * 0.06).max(1.5))
+                .radius(radius)
+                .fill(orange.to_rune()),
+        )
 }
 
 /// Overlay the Dalil crescent badge on a folder icon when enabled in Settings.

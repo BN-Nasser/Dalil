@@ -200,7 +200,7 @@ setting_enum! {
 
 setting_enum! {
     /// Embedded folder-icon artwork style (folder icon library).
-    FolderIconStyle { Classic => "classic", Outline => "outline", Rounded => "rounded", Minimal => "minimal", Crescent => "crescent", Star => "star", Heart => "heart", Code => "code", Music => "music", Photo => "photo", Lock => "lock", Gem => "gem" } default Classic
+    FolderIconStyle { Classic => "classic", Yaru => "yaru", Outline => "outline", Rounded => "rounded", Minimal => "minimal", Crescent => "crescent", Star => "star", Heart => "heart", Code => "code", Music => "music", Photo => "photo", Lock => "lock", Gem => "gem" } default Classic
 }
 
 setting_enum! {

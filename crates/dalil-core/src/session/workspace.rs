@@ -341,6 +341,18 @@ pub fn tab_title_for_path(path: &Path) -> String {
         .unwrap_or_else(|| path.display().to_string())
 }
 
+/// The folder a pane should show for `path`: itself for a directory (or a
+/// path that does not exist yet, so the listing can report it), the parent
+/// folder for an existing file. Opening a file path must never produce a
+/// "not a directory" pane.
+pub fn dir_for_open(path: &Path) -> PathBuf {
+    let path = normalize_path(path);
+    match std::fs::metadata(&path) {
+        Ok(meta) if !meta.is_dir() => path.parent().map(Path::to_path_buf).unwrap_or(path),
+        _ => path,
+    }
+}
+
 pub(crate) fn empty_directory_model(path: PathBuf) -> DirectoryModel {
     DirectoryModel {
         path,
@@ -467,11 +479,12 @@ impl Workspace {
         id
     }
 
-    /// Opens a single-pane tab at `path` and activates it.
+    /// Opens a single-pane tab at `path` and activates it. A file path
+    /// opens its parent folder instead of a "not a directory" error tab.
     pub fn open_tab(&mut self, path: impl AsRef<Path>, view: ViewMode) -> TabId {
         let pane_id = self.alloc_pane_id();
         let tab_id = self.alloc_tab_id();
-        let path = normalize_path(path.as_ref());
+        let path = dir_for_open(path.as_ref());
         let pane = new_pane(pane_id, path.clone(), view);
         let tab = TabState {
             id: tab_id,
@@ -938,7 +951,7 @@ impl Workspace {
     ) -> Option<PathBuf> {
         let active = self.tabs.get(self.active_tab)?.active_pane;
         let tab = self.tabs.get_mut(self.active_tab)?;
-        let path = normalize_path(path.as_ref());
+        let path = dir_for_open(path.as_ref());
         let (previous, title) = {
             let pane = find_pane_mut(&mut tab.root, active)?;
             let previous = std::mem::replace(&mut pane.nav.current, path.clone());

@@ -1819,17 +1819,21 @@ fn folder_icons_settings(state: &mut AppState) {
     scene_config(
         state,
         &root,
-        dalil_core::config::FolderIconStyle::Crescent,
+        dalil_core::config::FolderIconStyle::Yaru,
         true,
     );
     if let Some(cfg) = state.config.as_mut() {
         cfg.config_mut().appearance.theme = dalil_core::config::Theme::DalilGold;
-        cfg.config_mut().appearance.folder_color = Some("#F3B953".into());
+        cfg.config_mut().appearance.folder_color = None;
     }
     crate::views::shell::preferences::open(state, true);
     crate::views::shell::preferences::switch_tab(
         state,
         crate::views::shell::preferences::SettingsTab::Colors,
+    );
+    crate::views::shell::preferences::switch_appearance_tab(
+        state,
+        crate::views::shell::preferences::AppearanceTab::Folders,
     );
 }
 

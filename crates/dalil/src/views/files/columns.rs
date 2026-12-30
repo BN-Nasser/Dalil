@@ -469,6 +469,12 @@ fn side_row<S: FilesHost>(s: &S, pane: u32, entry: &FileEntry, open: bool, row_h
             super::entry_anchor_key(ViewMode::Columns, &entry.path),
             None,
         );
+    } else {
+        line = super::attach_file_group_drop::<S>(
+            line,
+            &entry.path,
+            super::entry_anchor_key(ViewMode::Columns, &entry.path),
+        );
     }
     line
 }

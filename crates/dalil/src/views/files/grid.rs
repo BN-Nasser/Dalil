@@ -1428,6 +1428,12 @@ fn tile<S: FilesHost>(s: &S, i: usize, cell: f32, label_w: f32, count: usize) ->
             super::entry_anchor_key(dalil_core::ViewMode::Grid, &entry.path),
             None,
         );
+    } else {
+        tile = super::attach_file_group_drop::<S>(
+            tile,
+            &entry.path,
+            super::entry_anchor_key(dalil_core::ViewMode::Grid, &entry.path),
+        );
     }
     tile
 }
