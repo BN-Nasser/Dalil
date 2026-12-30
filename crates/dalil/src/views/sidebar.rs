@@ -1517,6 +1517,9 @@ fn section(
 #[allow(clippy::too_many_arguments)]
 /// Press on a reorderable sidebar row: remember where it started.
 pub(crate) fn row_drag_down(s: &mut AppState, section_id: &str, row_id: &str, y: f32) {
+    if crate::files_drag::drag_debug() {
+        eprintln!("dalil-sidebar-drag down section={section_id} row={row_id} y={y}");
+    }
     let start_index = s
         .shell
         .sidebar
@@ -1542,6 +1545,9 @@ pub(crate) fn row_drag_move(s: &mut AppState, y: f32, row_h: f32, tx: &mut Tx) {
     let dy = y - drag.start_y;
     if !drag.active && dy.abs() < crate::files_drag::MANUAL_THRESHOLD {
         return;
+    }
+    if !drag.active && crate::files_drag::drag_debug() {
+        eprintln!("dalil-sidebar-drag active dy={dy}");
     }
     if let Some(current) = &mut s.shell.sidebar.row_drag {
         current.active = true;
@@ -1571,8 +1577,17 @@ pub(crate) fn row_drag_move(s: &mut AppState, y: f32, row_h: f32, tx: &mut Tx) {
 /// Pointer released: persist the new order (Places order / pinned paths).
 pub(crate) fn row_drag_up(s: &mut AppState, cancelled: bool, tx: &mut Tx) {
     let Some(drag) = s.shell.sidebar.row_drag.take() else {
+        if crate::files_drag::drag_debug() {
+            eprintln!("dalil-sidebar-drag up cancelled={cancelled} no-drag");
+        }
         return;
     };
+    if crate::files_drag::drag_debug() {
+        eprintln!(
+            "dalil-sidebar-drag up cancelled={cancelled} active={} section={} row={}",
+            drag.active, drag.section_id, drag.row_id
+        );
+    }
     if !drag.active {
         return;
     }
@@ -1624,10 +1639,14 @@ fn row_view(
         && pinned_path
             .as_deref()
             .is_some_and(|path| s.drag.target.as_deref() == Some(path));
+    // Row ids are paths: escape `/` like file rows do, or Rune's drag
+    // capture lookup (which writes `/` in a key as `%2F` but looks it
+    // up unescaped) can drop the reorder drag on some compositors.
+    let escaped_id = r.id.replace('%', "%25").replace('/', "%2F");
     let row_key = if custom_raw.is_some() {
-        format!("sidebar/row/{section_id}/{}", r.id)
+        format!("sidebar/row/{section_id}/{escaped_id}")
     } else {
-        format!("sidebar/row/{}", r.id)
+        format!("sidebar/row/{escaped_id}")
     };
     let p = sidebar_palette(appearance);
     let fg = if r.disabled {
@@ -1748,6 +1767,18 @@ fn row_view(
     }
     if active {
         line = line.fill(p.selection.ink());
+    }
+    // The row being reorder-dragged stays visibly lifted while it moves.
+    if s.shell
+        .sidebar
+        .row_drag
+        .as_ref()
+        .is_some_and(|d| d.active && d.section_id == section_id && d.row_id == r.id)
+    {
+        line = line
+            .fill(p.accent_muted.ink())
+            .border(1.0, p.accent.ink())
+            .cursor(rune::Cursor::Grabbing);
     }
     if r.drop_target || folder_drop {
         line = line.fill(p.accent_muted.ink()).border(1.0, p.accent.ink());
@@ -1933,7 +1964,7 @@ fn row_view(
             );
         });
     } else if in_bookmarks {
-        let trigger = format!("sidebar/row/{}", r.id);
+        let trigger = row_key.clone();
         if let Some(collection) =
             r.id.strip_prefix(crate::views::shell::bookmarks::ROW_COL_PREFIX)
         {
