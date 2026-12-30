@@ -121,13 +121,13 @@ enum PopupKind {
 struct MenuPopup {
     kind: PopupKind,
     appearance: theme::Appearance,
-    sender: PopupActionSender,
+    sender: Option<PopupActionSender>,
 }
 
 fn popup_view(s: &MenuPopup, _: &mut Cx<MenuPopup>) -> El {
     match &s.kind {
-        PopupKind::Context(menu) => popup_tree(menu, s.appearance, Some(&s.sender)),
-        PopupKind::Overflow(items) => overflow_popup_tree(items, s.appearance, Some(&s.sender)),
+        PopupKind::Context(menu) => popup_tree(menu, s.appearance, s.sender.as_ref()),
+        PopupKind::Overflow(items) => overflow_popup_tree(items, s.appearance, s.sender.as_ref()),
     }
 }
 
@@ -136,59 +136,65 @@ fn popup_tree(
     appearance: theme::Appearance,
     sender: Option<&PopupActionSender>,
 ) -> El {
-    let displayed = menu.displayed_items();
-    let first = displayed.iter().position(selectable);
-    // The surface already has the menu's size, or less when the monitor is short:
-    // fill it and let the items scroll.
-    menu_surface(menu, appearance, None, |index, item| {
-        let row = menu_item(item, appearance, index, menu.has_checks());
-        if !selectable(item) {
-            return row;
-        }
-        if !item.children.is_empty() || item.key == "__submenu-back" {
-            // Submenu navigation stays inside the popup: hover or press
-            // swaps the list, nothing is emitted or dismissed.
-            let key = if item.key == "__submenu-back" {
-                // Step back one level (arg = parent submenu, empty = top).
-                item.arg.clone().filter(|arg| !arg.is_empty())
-            } else {
-                Some(item.key.clone())
+    let columns = menu.columns();
+    let first = columns[0].items.iter().position(selectable);
+    // Flyout columns beside their parent rows, each sized to its content;
+    // the rest of the popup surface stays transparent.
+    menu_surface(
+        menu,
+        appearance,
+        None,
+        |column, column_parent, index, item| {
+            let row = menu_item(item, appearance, index, menu.has_checks());
+            if !selectable(item) {
+                return row;
+            }
+            if !item.children.is_empty() {
+                // Hover or press opens the flyout beside this row.
+                let key = item.key.clone();
+                let hover_key = key.clone();
+                let row = row
+                    .on_hover_change(move |s: &mut MenuPopup, inside: bool, _: &mut Tx| {
+                        if inside && let PopupKind::Context(menu) = &mut s.kind {
+                            menu.open_submenu = Some(hover_key.clone());
+                        }
+                    })
+                    .on_press(move |s: &mut MenuPopup, _: &mut Tx| {
+                        if let PopupKind::Context(menu) = &mut s.kind {
+                            menu.open_submenu = Some(key.clone());
+                        }
+                    });
+                return if column == 0 && first == Some(index) {
+                    row.autofocus()
+                } else {
+                    row
+                };
+            }
+            // Hovering a plain row closes flyouts deeper than this column.
+            let close_to = column_parent.map(str::to_owned);
+            let row = row.on_hover_change(move |s: &mut MenuPopup, inside: bool, _: &mut Tx| {
+                if inside && let PopupKind::Context(menu) = &mut s.kind {
+                    menu.open_submenu = close_to.clone();
+                }
+            });
+            let row = match sender {
+                Some(sender) => {
+                    row.on_press(sender.on_press_with_dismiss(PICK, format!("{column}:{index}")))
+                }
+                None => row,
             };
-            let hover_key = key.clone();
-            let row = row
-                .on_hover_change(move |s: &mut MenuPopup, inside: bool, _: &mut Tx| {
-                    if inside && let PopupKind::Context(menu) = &mut s.kind {
-                        menu.open_submenu = hover_key.clone();
-                    }
-                })
-                .on_press(move |s: &mut MenuPopup, _: &mut Tx| {
-                    if let PopupKind::Context(menu) = &mut s.kind {
-                        menu.open_submenu = key.clone();
-                    }
-                });
-            return if first == Some(index) {
+            if column == 0 && first == Some(index) {
                 row.autofocus()
             } else {
                 row
-            };
-        }
-        let row = match sender {
-            Some(sender) => row.on_press(sender.on_press_with_dismiss(PICK, index.to_string())),
-            None => row,
-        };
-        if first == Some(index) {
-            row.autofocus()
-        } else {
-            row
-        }
-    })
+            }
+        },
+    )
     // Up/Down, Home/End and type-ahead; in the window the menu's modal gives these.
     .focus_group()
     // The native popup runs in its own Runtime outside app::view and steps with dt = 0.0,
     // so the default hover fade-out never finishes and visited items stay highlighted.
     .hover_motion_within(Anim::INSTANT, Anim::INSTANT)
-    .w_full()
-    .h_full()
 }
 
 fn overflow_popup_tree(
@@ -305,7 +311,16 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         let picked = actions
             .iter()
             .find(|action| action.popup_id() == id && action.id() == PICK)
-            .and_then(|action| action.payload()?.parse::<usize>().ok());
+            .and_then(|action| {
+                let payload = action.payload()?;
+                match payload.split_once(':') {
+                    Some((column, index)) => {
+                        Some((column.parse::<usize>().ok()?, index.parse::<usize>().ok()?))
+                    }
+                    // Toolbar overflow items send a plain index.
+                    None => Some((0, payload.parse::<usize>().ok()?)),
+                }
+            });
         let failed_reason = notes.iter().find_map(|note| match note {
             PopupNotification::FallbackRequired { id: failed, reason } if *failed == id => {
                 Some(*reason)
@@ -340,7 +355,7 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                         let menu = state.shell.overlays.menu.take();
                         changed = true;
                         if let Some(item) =
-                            picked.and_then(|index| menu?.displayed_items().into_iter().nth(index))
+                            picked.and_then(|(column, index)| menu?.item_at(column, index))
                         {
                             run_menu_cmd_on(
                                 state,
@@ -359,7 +374,7 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                         .iter()
                         .any(|pane| pane.id == pane_id && pane.toolbar.overflow_open);
                     if still_open {
-                        let picked_action = picked.and_then(|index| {
+                        let picked_action = picked.and_then(|(_, index)| {
                             let pane = state.shell.panes.iter().find(|p| p.id == pane_id)?;
                             match overflow_menu_items(&pane.toolbar).into_iter().nth(index)? {
                                 OverflowItem::Action { action, .. } => Some(action),
@@ -476,7 +491,7 @@ fn sync(state: &mut AppState, tx: &mut Tx) -> bool {
         |sender| MenuPopup {
             kind,
             appearance,
-            sender,
+            sender: Some(sender),
         },
         popup_view,
     );
@@ -594,8 +609,8 @@ mod tests {
             }
         }
 
-        fn test_view(menu: &MenuView, _: &mut Cx<MenuView>) -> El {
-            popup_tree(menu, theme::Appearance::Light, None)
+        fn test_view(popup: &MenuPopup, cx: &mut Cx<MenuPopup>) -> El {
+            popup_view(popup, cx)
         }
 
         let menu = MenuView {
@@ -609,7 +624,12 @@ mod tests {
             ],
         };
         let size = menu_size(&menu);
-        let mut rt = Runtime::new(menu, test_view, size, Env::new(false, 1.0));
+        let popup = MenuPopup {
+            kind: PopupKind::Context(menu),
+            appearance: theme::Appearance::Light,
+            sender: None,
+        };
+        let mut rt = Runtime::new(popup, test_view, size, Env::new(false, 1.0));
         let _ = rt.frame(0.0);
         let _ = rt.frame(0.0);
         let (x0, y0) = rt.find("menu/open").expect("open item mounted");
