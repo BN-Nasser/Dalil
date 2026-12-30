@@ -322,7 +322,10 @@ pub struct MenuItemView {
 impl MenuView {
     /// Whether the rows need room for a check mark.
     pub(super) fn has_checks(&self) -> bool {
-        self.displayed_items().iter().any(|item| item.checked)
+        fn any(items: &[MenuItemView]) -> bool {
+            items.iter().any(|item| item.checked || any(&item.children))
+        }
+        any(&self.items)
     }
 
     /// The parent row whose submenu is open, if any. Submenus may nest
@@ -347,6 +350,58 @@ impl MenuView {
             None
         }
         find(&self.items, key, None)
+    }
+
+    /// Flyout columns currently shown: the top-level items, then one
+    /// column per open submenu level beside its parent row (Windows
+    /// style), each sized to its own content.
+    pub(super) fn columns(&self) -> Vec<MenuColumn> {
+        fn chain(items: &[MenuItemView], key: &str, columns: &mut Vec<MenuColumn>) -> bool {
+            for (index, item) in items.iter().enumerate() {
+                if item.children.is_empty() {
+                    continue;
+                }
+                if item.key == key {
+                    columns.push(MenuColumn {
+                        parent_key: Some(item.key.clone()),
+                        parent_index: Some(index),
+                        items: item.children.clone(),
+                    });
+                    return true;
+                }
+                let mut deeper = columns.clone();
+                deeper.push(MenuColumn {
+                    parent_key: Some(item.key.clone()),
+                    parent_index: Some(index),
+                    items: item.children.clone(),
+                });
+                if chain(&item.children, key, &mut deeper) {
+                    *columns = deeper;
+                    return true;
+                }
+            }
+            false
+        }
+        let mut columns = vec![MenuColumn {
+            parent_key: None,
+            parent_index: None,
+            items: self.items.clone(),
+        }];
+        if let Some(key) = &self.open_submenu {
+            let mut found = columns.clone();
+            if chain(&self.items, key, &mut found) {
+                columns = found;
+            }
+        }
+        columns
+    }
+
+    /// The item at `column`/`index` in the flyout columns, if any.
+    pub(super) fn item_at(&self, column: usize, index: usize) -> Option<MenuItemView> {
+        self.columns()
+            .get(column)
+            .and_then(|col| col.items.get(index))
+            .cloned()
     }
 
     /// Rows currently shown: the open submenu's children (with a back row
@@ -410,6 +465,16 @@ impl MenuItemView {
             ..Self::default()
         }
     }
+}
+
+/// One flyout column of a context menu.
+#[derive(Clone, Debug)]
+pub struct MenuColumn {
+    /// Key of the parent row that opened this column (None = top level).
+    pub parent_key: Option<String>,
+    /// Index of that parent row in the previous column.
+    pub parent_index: Option<usize>,
+    pub items: Vec<MenuItemView>,
 }
 
 /// A context menu.
@@ -1330,7 +1395,38 @@ mod tests {
                 "back returns to Organize, not the top level"
             );
             assert!(shown.len() > 2);
+            // Flyout columns: top level stays visible beside Organize and
+            // Folder color, each column sized to its own content.
+            let columns = menu.columns();
+            assert_eq!(columns.len(), 3, "top + organize + folder-color");
+            assert_eq!(columns[1].parent_key.as_deref(), Some("menu-organize"));
+            assert_eq!(columns[2].parent_key.as_deref(), Some("folder-color"));
+            assert!(columns[0].items.iter().any(|i| i.key == "menu-organize"));
+            assert!(menu.item_at(2, 0).is_some());
+            // A small submenu (More Delete Options) is a small column,
+            // not a panel as tall as the whole menu.
+            let mut menu = keys::context_menu_model(&state);
+            menu.open_submenu = Some("menu-delete".into());
+            let columns = menu.columns();
+            if columns.len() == 2 {
+                assert!(columns[1].items.len() <= 4);
+            }
         });
+    }
+
+    #[test]
+    fn pasted_clipboard_image_saves_as_screenshot_png() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = b"\x89PNG\r\n\x1a\n-fake-image-bytes";
+        let first = keys::write_pasted_image(dir.path(), png).unwrap();
+        let name = first.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("Screenshot "), "{name}");
+        assert!(name.ends_with(".png"), "{name}");
+        assert_eq!(std::fs::read(&first).unwrap(), png);
+        // Same second again: numbered, never overwritten.
+        let second = keys::write_pasted_image(dir.path(), png).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read(&first).unwrap(), png);
     }
 
     #[test]
@@ -3024,8 +3120,10 @@ mod tests {
                 let mut rt = runtime_with(std::mem::take(&mut state));
                 let _ = rt.frame(1.0);
                 let rect = menu_rect(&rt);
+                // Width also reserves the widest flyout chain beside the
+                // top column; height matches the laid-out menu exactly.
                 assert!(
-                    w >= rect[2] && w - rect[2] <= 1.0 && (h - rect[3]).abs() <= 1.0,
+                    w >= rect[2] && (h - rect[3]).abs() <= 1.0,
                     "estimated {w}x{h}, laid out {rect:?}"
                 );
                 state = std::mem::take(&mut rt.state);
