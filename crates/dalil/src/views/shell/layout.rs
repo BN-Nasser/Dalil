@@ -737,7 +737,7 @@ pub(super) fn pane_content(
     content = content.on_secondary_press(move |s: &mut AppState, press, tx| {
         activate_pane(s, pane_id);
         if let Some(files) = s.files.get_mut(&dalil_core::PaneId(pane_id)) {
-            files.files_mut().selection.none();
+            files.files_mut().selection.deselect_all();
         }
         open_context_menu(s, Some((press.x, press.y)), tx);
     });
@@ -779,7 +779,7 @@ pub(super) fn pane_content(
     // (rows/tiles take their own press first).
     content.chain_on_background_press(move |s: &mut AppState, _tx: &mut Tx| {
         if let Some(files) = s.files.get_mut(&dalil_core::PaneId(pane_id)) {
-            files.files_mut().selection.none();
+            files.files_mut().selection.deselect_all();
         }
     })
 }
