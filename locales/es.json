@@ -507,6 +507,7 @@
   "medium.home": "Home",
   "medium.items_count": "{{count}} items",
   "medium.loading": "Escaneando…",
+  "medium.library": "Biblioteca",
   "medium.media": "Media",
   "medium.music": "Music",
   "medium.no_templates": "No templates in ~/Templates",
