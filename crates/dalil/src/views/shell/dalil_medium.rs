@@ -34,6 +34,8 @@ use crate::views::sidebar::{SidebarGlyph, SidebarRowView, SidebarSectionView};
 use crate::views::{Ink, glyph, icons, txt};
 
 pub const PLACES_SECTION_ID: &str = "medium-places";
+pub const LIBRARY_SECTION_ID: &str = "medium-library";
+pub const BOOKMARKS_SECTION_ID: &str = "medium-bookmarks";
 pub const ROW_RECENT_FILES: &str = "medium:recent-files";
 pub const ROW_MEDIA: &str = "medium:media";
 
@@ -689,40 +691,29 @@ pub fn rebuild_places(s: &mut AppState) {
             ..SidebarRowView::default()
         });
     }
-    rows.push(SidebarRowView {
-        id: ROW_RECENT_FILES.into(),
-        label: t("medium.recent_files"),
-        glyph: SidebarGlyph::Search,
-        detail: (badges.recent > 0).then(|| badges.recent.to_string()),
-        ..SidebarRowView::default()
-    });
-    rows.push(SidebarRowView {
-        id: ROW_MEDIA.into(),
-        label: t("medium.media"),
-        glyph: SidebarGlyph::Star,
-        ..SidebarRowView::default()
-    });
-    // Media sub-categories, each with its own fixed luminous icon/color.
-    // Images/Videos/Audio/Documents are the real Places folders above
-    // (with these same icons); only Archives/Code stay as Media search
-    // categories here, so nothing is listed twice. The full category
-    // set remains as chips inside the Media view.
-    for (category, glyph) in [
-        (medium::MediaCategory::Archives, SidebarGlyph::Archives),
-        (medium::MediaCategory::Code, SidebarGlyph::Code),
-    ] {
-        rows.push(SidebarRowView {
-            id: format!("{ROW_MEDIA}:{}", category.name()),
-            label: format!("    {}", t(&format!("medium.cat.{}", category.name()))),
-            glyph,
+    let library = vec![
+        SidebarRowView {
+            id: ROW_RECENT_FILES.into(),
+            label: t("medium.recent_files"),
+            glyph: SidebarGlyph::Search,
+            detail: (badges.recent > 0).then(|| badges.recent.to_string()),
             ..SidebarRowView::default()
-        });
-    }
+        },
+        SidebarRowView {
+            id: ROW_MEDIA.into(),
+            label: t("medium.media"),
+            glyph: SidebarGlyph::Images,
+            ..SidebarRowView::default()
+        },
+    ];
+    let mut bookmarks: Vec<SidebarRowView> = Vec::new();
     for (path, label) in medium::read_gtk_bookmarks(&home) {
-        if rows.iter().any(|row| row.id == path.display().to_string()) {
+        if rows.iter().any(|row| row.id == path.display().to_string())
+            || bookmarks.iter().any(|row| row.id == path.display().to_string())
+        {
             continue;
         }
-        rows.push(SidebarRowView {
+        bookmarks.push(SidebarRowView {
             id: path.display().to_string(),
             label,
             glyph: SidebarGlyph::Bookmark,
@@ -745,31 +736,42 @@ pub fn rebuild_places(s: &mut AppState) {
                 .unwrap_or(usize::MAX)
         });
     }
-    let title = t("medium.places");
-    if let Some(section) = s
-        .shell
-        .sidebar
-        .sections
-        .iter_mut()
-        .find(|sec| sec.id == PLACES_SECTION_ID)
-    {
-        section.title = title;
-        section.rows = rows;
-        section.hidden = false;
-    } else {
-        let insert_at = s.shell.sidebar.sections.len().min(1);
-        s.shell.sidebar.sections.insert(
-            insert_at,
-            SidebarSectionView {
-                id: PLACES_SECTION_ID.into(),
-                title,
-                icon: None,
-                color: None,
-                hidden: false,
-                collapsed: false,
-                rows,
-            },
-        );
+    // Upsert the three groups together, in order, right after Favorites,
+    // so the sidebar always reads Places -> Bookmarks -> Library.
+    let groups: Vec<(&str, String, Vec<SidebarRowView>)> = vec![
+        (PLACES_SECTION_ID, t("medium.places"), rows),
+        (BOOKMARKS_SECTION_ID, t("nav.sidebar.bookmarks"), bookmarks),
+        (LIBRARY_SECTION_ID, t("medium.library"), library),
+    ];
+    let mut kept: Vec<SidebarSectionView> = Vec::new();
+    for (id, title, rows) in groups {
+        if rows.is_empty() {
+            continue;
+        }
+        let collapsed = s
+            .shell
+            .sidebar
+            .sections
+            .iter()
+            .find(|sec| sec.id == id)
+            .map(|sec| sec.collapsed)
+            .unwrap_or(false);
+        kept.push(SidebarSectionView {
+            id: id.into(),
+            title,
+            icon: None,
+            color: None,
+            hidden: false,
+            collapsed,
+            rows,
+        });
+    }
+    s.shell.sidebar.sections.retain(|sec| {
+        ![PLACES_SECTION_ID, LIBRARY_SECTION_ID, BOOKMARKS_SECTION_ID].contains(&sec.id.as_str())
+    });
+    let insert_at = s.shell.sidebar.sections.len().min(1);
+    for (offset, section) in kept.into_iter().enumerate() {
+        s.shell.sidebar.sections.insert(insert_at + offset, section);
     }
 }
 
@@ -2592,8 +2594,20 @@ mod tests {
             .iter()
             .find(|sec| sec.id == PLACES_SECTION_ID)
             .expect("places section");
-        assert!(places.rows.iter().any(|r| r.id == ROW_RECENT_FILES));
-        assert!(places.rows.iter().any(|r| r.id == ROW_MEDIA));
+        // Places holds real folders only; Recent/Media live in Library,
+        // bookmarks in their own section, and no category rows crowd it.
+        assert!(!places.rows.iter().any(|r| r.id == ROW_RECENT_FILES));
+        assert!(!places.rows.iter().any(|r| r.id == ROW_MEDIA));
+        let library = state
+            .shell
+            .sidebar
+            .sections
+            .iter()
+            .find(|sec| sec.id == LIBRARY_SECTION_ID)
+            .expect("library section");
+        assert_eq!(library.rows.len(), 2);
+        assert!(library.rows.iter().any(|r| r.id == ROW_RECENT_FILES));
+        assert!(library.rows.iter().any(|r| r.id == ROW_MEDIA));
         let downloads = places
             .rows
             .iter()
@@ -2623,10 +2637,14 @@ mod tests {
             );
         }
         assert!(
-            !places.rows.iter().any(|r| r.id.starts_with("medium:media:")
-                && !r.id.ends_with("archives")
-                && !r.id.ends_with("code")),
-            "only Archives/Code remain as Media categories"
+            !state
+                .shell
+                .sidebar
+                .sections
+                .iter()
+                .flat_map(|sec| &sec.rows)
+                .any(|r| r.id.starts_with("medium:media:")),
+            "Media categories live inside the Media view, not the sidebar"
         );
         // bring_to_front keeps places right after favorites in top_order too.
         state.shell.sidebar.top_order = vec![
