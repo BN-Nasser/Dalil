@@ -906,6 +906,8 @@ fn disk_body(s: &AppState, p: &theme::Palette) -> El {
 pub fn bring_to_front(s: &mut AppState) {
     let ids = [
         super::dalil_medium::PLACES_SECTION_ID,
+        super::dalil_medium::BOOKMARKS_SECTION_ID,
+        super::dalil_medium::LIBRARY_SECTION_ID,
         STARRED_SECTION_ID,
         SMART_SECTION_ID,
         SAVED_SECTION_ID,
