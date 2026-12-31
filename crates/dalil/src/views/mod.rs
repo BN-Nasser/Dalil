@@ -36,7 +36,7 @@ pub mod metrics {
     /// Sidebar inner padding.
     pub const SIDEBAR_PADDING: f32 = 8.0;
     /// Sidebar row height (default density).
-    pub const SIDEBAR_ROW: f32 = 28.0;
+    pub const SIDEBAR_ROW: f32 = 30.0;
     /// Sidebar row height (compact density).
     pub const SIDEBAR_ROW_COMPACT: f32 = 22.0;
     /// Sidebar section header height.
@@ -76,7 +76,7 @@ pub mod metrics {
     /// Gap between icon buttons in a toolbar cluster.
     pub const TOOLBAR_GAP: f32 = 4.0;
     /// Gap between toolbar clusters.
-    pub const CLUSTER_GAP: f32 = 8.0;
+    pub const CLUSTER_GAP: f32 = 10.0;
     /// Minimum width and height of a split pane.
     pub const PANE_MIN: f32 = 240.0;
 }
