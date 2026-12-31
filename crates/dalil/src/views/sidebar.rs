@@ -2003,10 +2003,11 @@ fn row_view(
                 tx,
             );
         });
-    } else if section_id == crate::views::shell::dalil_medium::PLACES_SECTION_ID
+    } else if (section_id == crate::views::shell::dalil_medium::PLACES_SECTION_ID
+        || section_id == crate::views::shell::dalil_medium::BOOKMARKS_SECTION_ID)
         && r.id.starts_with('/')
     {
-        // Places rows: standard folders and GTK bookmarks (Telegram etc.).
+        // Places and Bookmarks rows: standard folders and GTK bookmarks.
         // Dropping files on a row moves them into that folder; bookmarks
         // get Open / Open in New Tab / Rename / Remove from Sidebar.
         // Dragging the row itself reorders Places (saved in config).
