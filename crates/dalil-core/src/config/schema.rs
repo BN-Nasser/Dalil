@@ -65,6 +65,7 @@ const KNOWN_KEYS: &[(&str, &[&str])] = &[
             "folder_icon_styles",
             "folder_crescent",
             "ubuntu_default_applied",
+            "sidebar_icon_colors_applied",
             "icon_size",
             "show_hidden",
             "folders_first",
@@ -297,6 +298,13 @@ pub struct Appearance {
     /// own choices in Settings win again.
     #[serde(default)]
     pub ubuntu_default_applied: bool,
+    /// One-time migration (0.6.24): sidebar icons return to their
+    /// distinct per-kind colors (Rainbow). The 0.6.23 Ubuntu default
+    /// made every sidebar icon orange through the accent/monochrome
+    /// styles; only file-area folders stay Ubuntu orange. Applied
+    /// once to existing configs, then Settings choices win again.
+    #[serde(default)]
+    pub sidebar_icon_colors_applied: bool,
     pub icon_size: u16,
     pub show_hidden: bool,
     pub folder_sizes: FolderSizes,
@@ -323,6 +331,7 @@ impl Default for Appearance {
             folder_icon_styles: BTreeMap::new(),
             folder_crescent: false,
             ubuntu_default_applied: true,
+            sidebar_icon_colors_applied: true,
             icon_size: DEFAULT_ICON_SIZE,
             show_hidden: false,
             folder_sizes: FolderSizes::default(),
@@ -596,6 +605,17 @@ impl Config {
             false,
             &mut issues,
         );
+        config.appearance.sidebar_icon_colors_applied = take_bool(
+            appearance,
+            "sidebar_icon_colors_applied",
+            "appearance.sidebar_icon_colors_applied",
+            false,
+            &mut issues,
+        );
+        let sidebar_icon_colors_migration = !config.appearance.sidebar_icon_colors_applied;
+        if sidebar_icon_colors_migration {
+            config.appearance.sidebar_icon_colors_applied = true;
+        }
         let ubuntu_migration = !config.appearance.ubuntu_default_applied;
         if ubuntu_migration {
             // 0.6.23: Ubuntu Files (Yaru dark) is the default look —
@@ -668,6 +688,9 @@ impl Config {
 
         let sidebar = section(document, "sidebar", &mut issues);
         config.sidebar = take_sidebar(sidebar, &mut issues);
+        if sidebar_icon_colors_migration {
+            config.sidebar.icon_style = SidebarIconStyle::Rainbow;
+        }
 
         let icon_overrides = section(document, "icon-overrides", &mut issues);
         config.icon_overrides = take_icon_overrides(icon_overrides, &mut issues);
@@ -1722,6 +1745,28 @@ root = "/home/u"
         );
         assert_eq!(config.appearance.theme, Theme::Mocha);
         assert_eq!(config.views.default_mode, DefaultView::Details);
+    }
+
+    #[test]
+    fn sidebar_icon_colors_migrate_existing_config_once() {
+        // 0.6.23 config with a monochrome sidebar style: icons return
+        // to distinct per-kind colors once (0.6.24).
+        let (config, issues) = parse(
+            "[appearance]\nubuntu_default_applied = true\n[sidebar]\nicon_style = \"sunset\"\n",
+        );
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(config.sidebar.icon_style, SidebarIconStyle::Rainbow);
+        assert!(config.appearance.sidebar_icon_colors_applied);
+        // After the migration the user's own choice wins again.
+        let (config, _) = parse(
+            "[appearance]\nubuntu_default_applied = true\nsidebar_icon_colors_applied = true\n[sidebar]\nicon_style = \"sunset\"\n",
+        );
+        assert_eq!(config.sidebar.icon_style, SidebarIconStyle::Sunset);
+        // New configs default to the distinct colors.
+        assert_eq!(
+            Config::default().sidebar.icon_style,
+            SidebarIconStyle::Rainbow
+        );
     }
 
     #[test]
