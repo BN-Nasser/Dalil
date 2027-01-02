@@ -116,7 +116,7 @@ pub(crate) fn glyph_color(glyph: SidebarGlyph) -> theme::Color {
         SidebarGlyph::Drive => "#74C7EC",
         SidebarGlyph::Clean => "#94E2D5",
         SidebarGlyph::Trash => "#F38BA8",
-        SidebarGlyph::Bookmark => "#E95420",
+        SidebarGlyph::Bookmark => "#89B4FA",
         SidebarGlyph::BookmarkCollection => "#FF9E64",
         SidebarGlyph::Star => "#FFD75F",
         SidebarGlyph::Search => "#89B4FA",
@@ -207,16 +207,21 @@ pub(crate) fn styled_row_icon(
                 .child(txt(glyph.symbol(), TYPE_BODY, icon_fg.ink()))
         }
         SidebarIconStyle::Outline => super::glyph(glyph.icon(), 16.0, icon_fg.ink()),
-        SidebarIconStyle::Filled => row()
-            .size(20.0, 20.0)
-            .center()
-            .radius(6.0)
-            .fill(p.accent_muted.ink())
-            .child(super::glyph(
-                solid.unwrap_or_else(|| glyph.icon()),
-                14.0,
-                p.accent.ink(),
-            )),
+        SidebarIconStyle::Filled => {
+            // Per-kind color, never the theme accent: with the Ubuntu
+            // orange accent every sidebar icon turned orange (0.6.23).
+            let fg = glyph_color(glyph);
+            row()
+                .size(20.0, 20.0)
+                .center()
+                .radius(6.0)
+                .fill(fg.with_alpha(56).ink())
+                .child(super::glyph(
+                    solid.unwrap_or_else(|| glyph.icon()),
+                    14.0,
+                    fg.ink(),
+                ))
+        }
         SidebarIconStyle::Rounded => row()
             .size(20.0, 20.0)
             .center()
@@ -402,7 +407,7 @@ impl Default for SidebarView {
             show_capacity: true,
             show_device_bars: true,
             density: SidebarDensity::Normal,
-            icon_style: SidebarIconStyle::Classic,
+            icon_style: SidebarIconStyle::Rainbow,
             show_dividers: false,
             top_order: Vec::new(),
             bottom_order: vec!["clean".into(), "trash".into()],
