@@ -116,7 +116,6 @@ impl SidebarDensity {
 #[serde(rename_all = "snake_case")]
 pub enum SidebarIconStyle {
     /// The original outline glyphs, solid when the row is active.
-    #[default]
     Classic,
     /// Plain unicode symbols instead of drawn icons.
     Symbols,
@@ -149,6 +148,9 @@ pub enum SidebarIconStyle {
     /// Luminous ruby chip (red glow).
     RubyGlow,
     /// Luminous rainbow: each row kind gets its own fixed bright color.
+    /// Default since 0.6.24: sidebar icons keep their distinct natural
+    /// colors; only the folders in the file area are Ubuntu orange.
+    #[default]
     Rainbow,
 }
 
@@ -1568,7 +1570,7 @@ mod tests {
         for style in SidebarIconStyle::ALL {
             assert_eq!(SidebarIconStyle::from_name(style.name()), Some(style));
         }
-        assert_eq!(SidebarIconStyle::default(), SidebarIconStyle::Classic);
+        assert_eq!(SidebarIconStyle::default(), SidebarIconStyle::Rainbow);
         assert_eq!(SidebarIconStyle::from_name("nope"), None);
         let mut cfg = SidebarConfig::default();
         assert!(cfg.set_icon_style(SidebarIconStyle::Symbols));
