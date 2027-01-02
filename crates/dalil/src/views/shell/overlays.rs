@@ -1312,14 +1312,19 @@ pub(super) fn context_menu(
     menu: &MenuView,
     point: Option<(f32, f32)>,
     trigger: Option<&str>,
-    window_height: f32,
+    window_size: (f32, f32),
     appearance: theme::Appearance,
 ) -> El {
-    let max_h = menu_items_max_h(menu, window_height);
+    let max_h = menu_items_max_h(menu, window_size.1);
+    // Near the right edge the menu opens leftwards from the cursor
+    // (flyouts on the left), instead of sliding toward the middle.
+    let flipped =
+        point.is_some_and(|(x, _)| window_size.0 > 0.0 && x + menu_size(menu).0 > window_size.0);
     let mut m = menu_surface(
         menu,
         appearance,
         Some(max_h),
+        flipped,
         |_column, column_parent, index, item| {
             let row = menu_item(item, appearance, index, menu.has_checks());
             if item.separator {
@@ -1369,7 +1374,16 @@ pub(super) fn context_menu(
     match point {
         // Anchored to the 1pt trigger the layout renders at the press
         // point: Rune flips, shifts, and constrains it inside the window.
-        Some(_) => m.anchored_fit("menu-anchor", rune::Side::Bottom, rune::Align::Start, 0.0),
+        Some(_) => m.anchored_fit(
+            "menu-anchor",
+            rune::Side::Bottom,
+            if flipped {
+                rune::Align::End
+            } else {
+                rune::Align::Start
+            },
+            0.0,
+        ),
         None => m.pin(
             None,
             Some(metrics::TAB_STRIP + metrics::TOOLBAR),
@@ -1464,6 +1478,7 @@ pub(super) fn menu_surface(
     menu: &MenuView,
     appearance: theme::Appearance,
     max_h: Option<f32>,
+    flipped: bool,
     item: impl Fn(usize, Option<&str>, usize, &MenuItemView) -> El,
 ) -> El {
     let p = appearance.palette();
@@ -1476,7 +1491,20 @@ pub(super) fn menu_surface(
             0.0
         };
     let mut root = row().key("overlay/menu").gap(MENU_FLYOUT_GAP);
-    for (column_index, column) in columns.iter().enumerate() {
+    if flipped {
+        // Main column hugs the right edge (at the cursor); flyouts open
+        // to its left. The surface is sized for the whole flyout chain,
+        // so without this the visible column sits a flyout-width away
+        // from the cursor, toward the middle of the screen.
+        root = root.w_full().justify_end();
+    }
+    let order: Vec<usize> = if flipped {
+        (0..columns.len()).rev().collect()
+    } else {
+        (0..columns.len()).collect()
+    };
+    for column_index in order {
+        let column = &columns[column_index];
         let width = menu_column_width(&column.items, checks);
         let mut surface = col()
             .key(format!("overlay/menu/column-{column_index}"))

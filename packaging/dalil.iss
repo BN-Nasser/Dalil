@@ -12,7 +12,7 @@
 ; No Authenticode certificate: SmartScreen may warn about the unsigned setup.
 
 #define AppName "Dalil"
-#define AppVersion "0.6.24"
+#define AppVersion "0.6.25"
 #define AppPublisher "Dalil"
 #define AppExeName "dalil.exe"
 

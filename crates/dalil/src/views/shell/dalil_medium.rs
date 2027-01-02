@@ -681,7 +681,9 @@ pub fn rebuild_places(s: &mut AppState) {
     // without moving any of the user's files.
     let screencasts = home.join("Screencasts");
     if screencasts.is_dir()
-        && !rows.iter().any(|row| row.id == screencasts.display().to_string())
+        && !rows
+            .iter()
+            .any(|row| row.id == screencasts.display().to_string())
     {
         rows.push(SidebarRowView {
             id: screencasts.display().to_string(),
@@ -709,7 +711,9 @@ pub fn rebuild_places(s: &mut AppState) {
     let mut bookmarks: Vec<SidebarRowView> = Vec::new();
     for (path, label) in medium::read_gtk_bookmarks(&home) {
         if rows.iter().any(|row| row.id == path.display().to_string())
-            || bookmarks.iter().any(|row| row.id == path.display().to_string())
+            || bookmarks
+                .iter()
+                .any(|row| row.id == path.display().to_string())
         {
             continue;
         }
@@ -745,7 +749,9 @@ pub fn rebuild_places(s: &mut AppState) {
     ];
     let mut kept: Vec<SidebarSectionView> = Vec::new();
     for (id, title, rows) in groups {
-        if rows.is_empty() {
+        // Bookmarks stays visible even when empty: it is the drop target
+        // for dragging a folder into Bookmarks.
+        if rows.is_empty() && id != BOOKMARKS_SECTION_ID {
             continue;
         }
         let collapsed = s
@@ -1030,6 +1036,55 @@ pub fn clear_recent_folders(s: &mut AppState) {
     super::tags::rebuild_sections(s);
     rebuild_places(s);
     s.push_toast(ToastLevel::Success, t("medium.clear_recent"));
+}
+
+/// Add dragged folders to BOOKMARKS (the GTK bookmarks file), confirming
+/// with a toast; already-bookmarked folders say so instead of looking broken.
+pub fn add_gtk_bookmark_folders(s: &mut AppState, folders: &[PathBuf]) {
+    let home = home(s);
+    let mut added = false;
+    for folder in folders.iter().filter(|path| path.is_dir()) {
+        match medium::add_gtk_bookmark(&home, folder) {
+            Ok(changed) => added |= changed,
+            Err(error) => {
+                report(s, &t("nav.sidebar.bookmarks"), Err(error));
+                return;
+            }
+        }
+    }
+    rebuild_places(s);
+    let name = t("nav.sidebar.bookmarks");
+    if added {
+        s.push_toast(
+            ToastLevel::Success,
+            t_args("sidebar.pinned_to", &[("name", name)]),
+        );
+    } else {
+        s.push_toast(
+            ToastLevel::Info,
+            t_args("sidebar.already_pinned", &[("name", name)]),
+        );
+    }
+}
+
+/// Persist a dragged BOOKMARKS order into the GTK bookmarks file itself,
+/// so it survives restarts (and shows in Nautilus too). Labels are kept;
+/// bookmarks not in `order` (hidden duplicates of Places) keep their
+/// relative place after the ordered ones.
+pub fn persist_bookmark_order(s: &mut AppState, order: &[String]) {
+    let home = home(s);
+    let mut bookmarks = medium::read_gtk_bookmarks(&home);
+    bookmarks.sort_by_key(|(path, _)| {
+        order
+            .iter()
+            .position(|id| id == &path.display().to_string())
+            .unwrap_or(usize::MAX)
+    });
+    if let Err(error) = medium::write_gtk_bookmarks(&home, &bookmarks) {
+        report(s, &t("nav.sidebar.bookmarks"), Err(error));
+        return;
+    }
+    rebuild_places(s);
 }
 
 pub fn toggle_gtk_bookmark(s: &mut AppState, add: bool) {

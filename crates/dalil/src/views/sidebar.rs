@@ -1148,7 +1148,9 @@ fn section(
         .animate_layout()
         .frame_motion(rune::tok::motion::REFLOW)
         .child(header);
-    if (in_custom || sec.id == "bookmarks")
+    if (in_custom
+        || sec.id == "bookmarks"
+        || sec.id == crate::views::shell::dalil_medium::BOOKMARKS_SECTION_ID)
         && drop_hover
         && s.shell.sidebar.pinned_drag_preview.is_none()
     {
@@ -1278,9 +1280,11 @@ fn section(
                 },
             );
     } else {
-        // Dropping a folder on Bookmarks pins it in Favorites, the sidebar's
-        // folder-bookmark section.
-        let is_bookmarks = sec.id == "bookmarks";
+        // Dropping a folder on BOOKMARKS adds it to Bookmarks itself
+        // (GTK bookmarks); Favorites is a separate section with its own
+        // drop target above.
+        let is_bookmarks = sec.id == "bookmarks"
+            || sec.id == crate::views::shell::dalil_medium::BOOKMARKS_SECTION_ID;
         let is_places = sec.id == "medium-places";
         let payload_target_id = sec.id.clone();
         let drop_target_id = sec.id.clone();
@@ -1300,7 +1304,7 @@ fn section(
             })
             .on_drop_files(move |st: &mut AppState, files: &[PathBuf], _tx: &mut Tx| {
                 if is_bookmarks {
-                    sidebar_sections::add_folders(st, "favorites", files);
+                    crate::views::shell::dalil_medium::add_gtk_bookmark_folders(st, files);
                 }
                 st.shell.sidebar.drop_hover_section = None;
             })
@@ -1407,7 +1411,7 @@ fn section(
                             .filter(|p| dragged_folder(st, p))
                             .cloned()
                             .collect();
-                        sidebar_sections::add_folders(st, "favorites", &folders);
+                        crate::views::shell::dalil_medium::add_gtk_bookmark_folders(st, &folders);
                         st.shell.sidebar.drop_hover_section = None;
                         tx.animated();
                     }
@@ -1449,7 +1453,12 @@ fn section(
 
     // Nautilus-style drop placeholder: while a folder drag hovers a
     // pinnable section, show exactly where the new bookmark will land.
-    if drop_hover && (in_custom || sec.id == "bookmarks") && !icons_only {
+    if drop_hover
+        && (in_custom
+            || sec.id == "bookmarks"
+            || sec.id == crate::views::shell::dalil_medium::BOOKMARKS_SECTION_ID)
+        && !icons_only
+    {
         group = group.child(
             row()
                 .key(format!("sidebar/new-bookmark/{}", sec.id))
@@ -1495,12 +1504,18 @@ fn section(
                 .frame_motion(rune::Anim::INSTANT),
         );
     }
-    // Manual-drag pin target: custom sections pin into themselves,
-    // Bookmarks pins into Favorites.
-    let pin_raw = sidebar_sections::raw_id(&sec.id)
-        .map(str::to_owned)
-        .or_else(|| (sec.id == "bookmarks").then(|| "favorites".to_owned()));
-    if let Some(raw) = pin_raw {
+    // Manual-drag pin target: custom sections (incl. Favorites) pin into
+    // themselves; BOOKMARKS adds a GTK bookmark in Bookmarks itself.
+    if sec.id == "bookmarks" || sec.id == crate::views::shell::dalil_medium::BOOKMARKS_SECTION_ID {
+        group = crate::files_drag::manual_target(
+            group,
+            format!("drop/sidebar/section/{}", sec.id),
+            crate::files_drag::DropAction::BookmarkSection {
+                section_id: sec.id.clone(),
+            },
+            15,
+        );
+    } else if let Some(raw) = sidebar_sections::raw_id(&sec.id).map(str::to_owned) {
         group = crate::files_drag::manual_target(
             group,
             format!("drop/sidebar/section/{}", sec.id),
@@ -1593,7 +1608,9 @@ pub(crate) fn row_drag_up(s: &mut AppState, cancelled: bool, tx: &mut Tx) {
     }
     if cancelled {
         // Restore the saved order.
-        if drag.section_id == "medium-places" {
+        if drag.section_id == "medium-places"
+            || drag.section_id == super::shell::dalil_medium::BOOKMARKS_SECTION_ID
+        {
             super::shell::dalil_medium::rebuild_places(s);
         } else {
             sidebar_sections::rebuild_sections(s);
@@ -2070,7 +2087,10 @@ fn row_view(
         }
     }
 
-    if sidebar_sections::raw_id(section_id).is_some() || section_id == "medium-places" {
+    if sidebar_sections::raw_id(section_id).is_some()
+        || section_id == "medium-places"
+        || section_id == crate::views::shell::dalil_medium::BOOKMARKS_SECTION_ID
+    {
         line = reorder_drag(line, section_id.to_owned(), r.id.clone(), row_h);
     }
     line
@@ -2336,6 +2356,150 @@ mod drop_tests {
             vec![documents_id, home_id, videos_id],
             "new order persisted in config"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn dropping_a_folder_on_bookmarks_adds_a_bookmark_not_a_favorite() {
+        // Mohamed's case: drop on BOOKMARKS landed in FAVORITES above it.
+        let root =
+            std::env::temp_dir().join(format!("dalil-bookmarks-drop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = root.join("Coruses");
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut state = AppState {
+            config: Some(dalil_core::config::ConfigFile::load(
+                root.join("config.toml"),
+            )),
+            ..AppState::default()
+        };
+        state.home = Some(root.clone());
+        sidebar_sections::ensure_defaults_and_rebuild(&mut state);
+        // Whole-sidebar Favorites target under the Bookmarks section target.
+        crate::files_drag::note_drop_rect(
+            &mut state,
+            "drop/sidebar/whole".into(),
+            [0.0, 0.0, 260.0, 900.0],
+            crate::files_drag::DropAction::PinSection {
+                raw: "favorites".into(),
+                section_id: "custom:favorites".into(),
+            },
+            14,
+        );
+        crate::files_drag::note_drop_rect(
+            &mut state,
+            "drop/sidebar/section/medium-bookmarks".into(),
+            [0.0, 400.0, 260.0, 160.0],
+            crate::files_drag::DropAction::BookmarkSection {
+                section_id: "medium-bookmarks".into(),
+            },
+            15,
+        );
+        let payload = crate::files_drag::FileDrag {
+            sources: vec![folder.clone()],
+            lead: folder.clone(),
+            from_drawer: false,
+        };
+        let mut tx = Tx::default();
+        crate::files_drag::manual_down(&mut state, Some(payload), (600.0, 300.0));
+        crate::files_drag::manual_move(&mut state, (130.0, 480.0), &mut tx);
+        assert_eq!(
+            state.shell.sidebar.drop_hover_section.as_deref(),
+            Some("medium-bookmarks")
+        );
+        crate::files_drag::manual_up(&mut state, (130.0, 480.0), false, false, &mut tx);
+        assert!(
+            dalil_core::medium::read_gtk_bookmarks(&root)
+                .iter()
+                .any(|(path, _)| path == &folder),
+            "drop on Bookmarks must add a GTK bookmark"
+        );
+        assert!(
+            !state
+                .config
+                .as_ref()
+                .unwrap()
+                .config()
+                .sidebar
+                .sections
+                .iter()
+                .any(|sec| sec.id == "favorites" && sec.paths.iter().any(|path| path == &folder)),
+            "drop on Bookmarks must not pin into Favorites"
+        );
+        assert!(
+            state
+                .shell
+                .sidebar
+                .sections
+                .iter()
+                .find(|sec| sec.id == "medium-bookmarks")
+                .is_some_and(|sec| sec
+                    .rows
+                    .iter()
+                    .any(|row| row.id == folder.display().to_string())),
+            "new bookmark shows in the Bookmarks section"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn dragging_a_bookmarks_row_reorders_and_persists() {
+        // Mohamed's case: a Bookmarks row could not be dragged to reorder.
+        let root =
+            std::env::temp_dir().join(format!("dalil-bookmarks-reorder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut bookmarks = Vec::new();
+        for name in ["Data Engineering", "Coruses", "Telegram"] {
+            let dir = root.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            bookmarks.push((dir, name.to_owned()));
+        }
+        dalil_core::medium::write_gtk_bookmarks(&root, &bookmarks).unwrap();
+        let row = |path: &PathBuf, label: &str| SidebarRowView {
+            id: path.display().to_string(),
+            label: label.into(),
+            ..SidebarRowView::default()
+        };
+        let mut state = AppState {
+            config: Some(dalil_core::config::ConfigFile::load(
+                root.join("config.toml"),
+            )),
+            ..AppState::default()
+        };
+        state.home = Some(root.clone());
+        state.shell.sidebar.sections.push(SidebarSectionView {
+            id: "medium-bookmarks".into(),
+            title: "Bookmarks".into(),
+            rows: bookmarks.iter().map(|(p, l)| row(p, l)).collect(),
+            ..SidebarSectionView::default()
+        });
+        let telegram = bookmarks[2].0.display().to_string();
+        let mut tx = Tx::default();
+        // Grab Telegram (index 2) and drag it to the top.
+        row_drag_down(&mut state, "medium-bookmarks", &telegram, 200.0);
+        row_drag_move(&mut state, 200.0 - 2.0 * 33.0, 32.0, &mut tx);
+        row_drag_up(&mut state, false, &mut tx);
+        let saved: Vec<String> = dalil_core::medium::read_gtk_bookmarks(&root)
+            .into_iter()
+            .map(|(_, label)| label)
+            .collect();
+        assert_eq!(
+            saved,
+            ["Telegram", "Data Engineering", "Coruses"],
+            "new order persisted in the GTK bookmarks file"
+        );
+        let shown: Vec<&str> = state
+            .shell
+            .sidebar
+            .sections
+            .iter()
+            .find(|sec| sec.id == "medium-bookmarks")
+            .unwrap()
+            .rows
+            .iter()
+            .map(|row| row.label.as_str())
+            .collect();
+        assert_eq!(shown, ["Telegram", "Data Engineering", "Coruses"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

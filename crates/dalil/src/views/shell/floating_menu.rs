@@ -122,11 +122,13 @@ struct MenuPopup {
     kind: PopupKind,
     appearance: theme::Appearance,
     sender: Option<PopupActionSender>,
+    /// Open leftwards from the cursor (right-edge menus).
+    flipped: bool,
 }
 
 fn popup_view(s: &MenuPopup, _: &mut Cx<MenuPopup>) -> El {
     match &s.kind {
-        PopupKind::Context(menu) => popup_tree(menu, s.appearance, s.sender.as_ref()),
+        PopupKind::Context(menu) => popup_tree(menu, s.appearance, s.sender.as_ref(), s.flipped),
         PopupKind::Overflow(items) => overflow_popup_tree(items, s.appearance, s.sender.as_ref()),
     }
 }
@@ -135,6 +137,7 @@ fn popup_tree(
     menu: &MenuView,
     appearance: theme::Appearance,
     sender: Option<&PopupActionSender>,
+    flipped: bool,
 ) -> El {
     let columns = menu.columns();
     let first = columns[0].items.iter().position(selectable);
@@ -144,6 +147,7 @@ fn popup_tree(
         menu,
         appearance,
         None,
+        flipped,
         |column, column_parent, index, item| {
             let row = menu_item(item, appearance, index, menu.has_checks());
             if !selectable(item) {
@@ -251,8 +255,30 @@ fn anchor_coord(value: f32, window_len: f32) -> f32 {
 /// `xdg_positioner.set_anchor_rect` with a zero width or height ("Invalid box",
 /// error 0), and that protocol error poisons the display connection instead of
 /// letting the menu fall back to the window.
-fn placement(point: Option<(f32, f32)>, size: (f32, f32), window: (f32, f32)) -> PopupPlacement {
+fn placement(
+    point: Option<(f32, f32)>,
+    size: (f32, f32),
+    window: (f32, f32),
+) -> (PopupPlacement, bool) {
+    // The popup surface is sized for the whole flyout chain, so letting
+    // the compositor slide/flip it at the right edge moves the visible
+    // main column a flyout-width away from the cursor (toward the
+    // middle). Decide here instead: if the chain does not fit right of
+    // the cursor, open leftwards with the main column at the cursor and
+    // flyouts on its left, and forbid X adjustments that would move it.
+    let flipped = point.is_some_and(|(x, _)| window.0 > 0.0 && x + size.0 > window.0);
     let placement = match point {
+        Some((x, y)) if flipped => PopupPlacement::new(
+            PopupAnchorRect::new(
+                anchor_coord(x, window.0),
+                anchor_coord(y, window.1),
+                1.0,
+                1.0,
+            ),
+            size,
+        )
+        .anchor(PopupAnchorEdge::TopRight)
+        .gravity(PopupGravity::BottomLeft),
         Some((x, y)) => PopupPlacement::new(
             PopupAnchorRect::new(
                 anchor_coord(x, window.0),
@@ -277,12 +303,17 @@ fn placement(point: Option<(f32, f32)>, size: (f32, f32), window: (f32, f32)) ->
         .anchor(PopupAnchorEdge::TopRight)
         .gravity(PopupGravity::BottomLeft),
     };
-    let placement = placement.constraints(PopupConstraintAdjustment::ALL);
-    if window.0 > 0.0 && window.1 > 0.0 {
+    let placement = placement.constraints(
+        PopupConstraintAdjustment::SLIDE_Y
+            | PopupConstraintAdjustment::FLIP_Y
+            | PopupConstraintAdjustment::RESIZE_Y,
+    );
+    let placement = if window.0 > 0.0 && window.1 > 0.0 {
         placement.parent_size(window.0, window.1)
     } else {
         placement
-    }
+    };
+    (placement, flipped)
 }
 
 fn desired_target(state: &AppState) -> Option<Target> {
@@ -326,9 +357,7 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                         key.map(str::to_owned),
                     )),
                     // Toolbar overflow items send a plain index.
-                    (Some(index), None, None) => {
-                        Some((0, index.parse::<usize>().ok()?, None))
-                    }
+                    (Some(index), None, None) => Some((0, index.parse::<usize>().ok()?, None)),
                     _ => None,
                 }
             });
@@ -365,9 +394,9 @@ pub fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                         // Close first: the action may open a dialog or another menu.
                         let menu = state.shell.overlays.menu.take();
                         changed = true;
-                        if let Some(item) =
-                            picked.and_then(|(column, index, key)| menu?.item_at_pick(column, index, key.as_deref()))
-                        {
+                        if let Some(item) = picked.and_then(|(column, index, key)| {
+                            menu?.item_at_pick(column, index, key.as_deref())
+                        }) {
                             run_menu_cmd_on(
                                 state,
                                 item.action,
@@ -463,7 +492,7 @@ fn sync(state: &mut AppState, tx: &mut Tx) -> bool {
     }
 
     let window_size = state.window_size.get();
-    let (placement, kind, focus_restore) = match target {
+    let ((placement, flipped), kind, focus_restore) = match target {
         Target::ContextMenu { .. } => {
             let Some(menu) = state.shell.overlays.menu.clone() else {
                 return changed;
@@ -503,6 +532,7 @@ fn sync(state: &mut AppState, tx: &mut Tx) -> bool {
             kind,
             appearance,
             sender: Some(sender),
+            flipped,
         },
         popup_view,
     );
@@ -574,7 +604,8 @@ mod tests {
 
     #[test]
     fn point_menu_anchors_a_1x1_rect_at_the_press() {
-        let placement = placement(Some((10.0, 20.0)), (200.0, 300.0), (1100.0, 720.0));
+        let (placement, flipped) = placement(Some((10.0, 20.0)), (200.0, 300.0), (1100.0, 720.0));
+        assert!(!flipped);
         assert_eq!(placement.anchor_rect().to_array(), [10.0, 20.0, 1.0, 1.0]);
         assert_eq!(placement.get_anchor(), PopupAnchorEdge::TopLeft);
         assert_eq!(placement.get_gravity(), PopupGravity::BottomRight);
@@ -585,23 +616,26 @@ mod tests {
     fn point_menu_anchor_stays_1x1_at_the_window_edges() {
         // At (or past) the right/bottom edge the platform clamps the rect inside
         // the parent geometry; starting two points in keeps its size positive.
-        let at_edge = placement(Some((1100.0, 720.0)), (200.0, 300.0), (1100.0, 720.0));
+        let (at_edge, flipped) = placement(Some((1100.0, 720.0)), (200.0, 300.0), (1100.0, 720.0));
+        assert!(flipped);
+        assert_eq!(at_edge.get_anchor(), PopupAnchorEdge::TopRight);
+        assert_eq!(at_edge.get_gravity(), PopupGravity::BottomLeft);
         assert_eq!(at_edge.anchor_rect().to_array(), [1098.0, 718.0, 1.0, 1.0]);
 
-        let negative = placement(Some((-5.0, -1.0)), (200.0, 300.0), (1100.0, 720.0));
+        let (negative, _) = placement(Some((-5.0, -1.0)), (200.0, 300.0), (1100.0, 720.0));
         assert_eq!(negative.anchor_rect().to_array(), [0.0, 0.0, 1.0, 1.0]);
     }
 
     #[test]
     fn point_menu_without_a_known_window_size_keeps_the_press_point() {
-        let placement = placement(Some((10.0, 20.0)), (200.0, 300.0), (0.0, 0.0));
+        let (placement, _) = placement(Some((10.0, 20.0)), (200.0, 300.0), (0.0, 0.0));
         assert_eq!(placement.anchor_rect().to_array(), [10.0, 20.0, 1.0, 1.0]);
         assert_eq!(placement.get_parent_size(), None);
     }
 
     #[test]
     fn toolbar_menu_anchors_a_1x1_rect_under_the_toolbar() {
-        let placement = placement(None, (200.0, 300.0), (1100.0, 720.0));
+        let (placement, _) = placement(None, (200.0, 300.0), (1100.0, 720.0));
         assert_eq!(
             placement.anchor_rect().to_array(),
             [
@@ -662,6 +696,7 @@ mod tests {
             kind: PopupKind::Context(menu),
             appearance: theme::Appearance::Light,
             sender: None,
+            flipped: false,
         };
         let mut rt = Runtime::new(popup, test_view, size, Env::new(false, 1.0));
         let _ = rt.frame(0.0);

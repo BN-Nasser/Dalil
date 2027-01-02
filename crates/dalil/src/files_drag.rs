@@ -149,6 +149,9 @@ pub enum DropAction {
     Group { path: PathBuf, anchor: String },
     /// Pin dragged folders into a sidebar section (raw section id).
     PinSection { raw: String, section_id: String },
+    /// Add dragged folders to the BOOKMARKS section (GTK bookmarks file,
+    /// shared with Nautilus) — not Favorites.
+    BookmarkSection { section_id: String },
     /// Put dragged items into the drawer.
     Drawer,
 }
@@ -647,11 +650,13 @@ fn action_accepts(state: &AppState, payload: &FileDrag, action: &DropAction) -> 
             }
         }
         DropAction::Group { path, .. } => can_group(path, &payload.sources),
-        DropAction::PinSection { .. } => payload.sources.iter().any(|p| {
-            state
-                .entry_kind(p)
-                .map_or_else(|| p.is_dir(), |k| k.is_dir())
-        }),
+        DropAction::PinSection { .. } | DropAction::BookmarkSection { .. } => {
+            payload.sources.iter().any(|p| {
+                state
+                    .entry_kind(p)
+                    .map_or_else(|| p.is_dir(), |k| k.is_dir())
+            })
+        }
         DropAction::Drawer => {
             !payload.from_drawer && crate::drawer::accepts_sources(&payload.sources)
         }
@@ -676,13 +681,14 @@ fn hit_drop_rect(state: &AppState, payload: &FileDrag, point: (f32, f32)) -> Opt
             // rather than moving into a pinned folder row inside it.
             let score = |d: &DropRect| {
                 d.priority
-                    + if matches!(d.action, DropAction::PinSection { .. })
-                        && payload.sources.iter().any(|p| {
-                            state
-                                .entry_kind(p)
-                                .map_or_else(|| p.is_dir(), |k| k.is_dir())
-                        })
-                    {
+                    + if matches!(
+                        d.action,
+                        DropAction::PinSection { .. } | DropAction::BookmarkSection { .. }
+                    ) && payload.sources.iter().any(|p| {
+                        state
+                            .entry_kind(p)
+                            .map_or_else(|| p.is_dir(), |k| k.is_dir())
+                    }) {
                         100
                     } else {
                         0
@@ -779,7 +785,7 @@ pub fn manual_move(state: &mut AppState, point: (f32, f32), tx: &mut Tx) {
                         sync_hover(state);
                     }
                 }
-                DropAction::PinSection { .. } => {
+                DropAction::PinSection { .. } | DropAction::BookmarkSection { .. } => {
                     state.shell.sidebar.drop_hover_section = None;
                 }
                 DropAction::Drawer => {
@@ -801,7 +807,8 @@ pub fn manual_move(state: &mut AppState, point: (f32, f32), tx: &mut Tx) {
                     state.drag.target = Some(path.clone());
                     sync_hover(state);
                 }
-                DropAction::PinSection { section_id, .. } => {
+                DropAction::PinSection { section_id, .. }
+                | DropAction::BookmarkSection { section_id } => {
                     state.shell.sidebar.drop_hover_section = Some(section_id.clone());
                 }
                 DropAction::Drawer => {
@@ -880,6 +887,21 @@ pub fn manual_up(
                 .cloned()
                 .collect();
             crate::views::shell::sidebar_sections::add_folders(state, &raw, &folders);
+            end_drag(state);
+        }
+        Some(DropAction::BookmarkSection { .. }) => {
+            let folders: Vec<PathBuf> = manual
+                .payload
+                .sources
+                .iter()
+                .filter(|p| {
+                    state
+                        .entry_kind(p)
+                        .map_or_else(|| p.is_dir(), |k| k.is_dir())
+                })
+                .cloned()
+                .collect();
+            crate::views::shell::dalil_medium::add_gtk_bookmark_folders(state, &folders);
             end_drag(state);
         }
         Some(DropAction::Drawer) => {

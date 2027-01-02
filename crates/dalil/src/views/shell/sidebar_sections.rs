@@ -712,7 +712,7 @@ pub(crate) fn add_folders(s: &mut AppState, raw: &str, paths: &[PathBuf]) {
     // right where the user dropped it, and confirm with a toast. Dropping
     // an already-pinned folder says so instead of looking broken.
     let expanded = file.config_mut().sidebar.set_collapsed(raw, false);
-    let name = section_name(s, raw).unwrap_or_else(|| raw.to_owned());
+    let name = section_display_name(s, raw).unwrap_or_else(|| raw.to_owned());
     if !changed && !expanded {
         s.push_toast(
             ToastLevel::Info,
@@ -826,7 +826,6 @@ pub(crate) fn persist_folder_preview(s: &mut AppState) {
     save_sidebar_or_rollback(s, prev_sidebar);
 }
 
-
 /// Persist the live row order after a manual reorder drag in `section_id`
 /// (Places order, or a custom section's pinned paths).
 pub(crate) fn persist_row_order(s: &mut AppState, section_id: &str) {
@@ -839,6 +838,10 @@ pub(crate) fn persist_row_order(s: &mut AppState, section_id: &str) {
         .map(|sec| sec.rows.iter().map(|row| row.id.clone()).collect())
         .unwrap_or_default();
     if order.is_empty() {
+        return;
+    }
+    if section_id == super::dalil_medium::BOOKMARKS_SECTION_ID {
+        super::dalil_medium::persist_bookmark_order(s, &order);
         return;
     }
     let Some(file) = s.config.as_mut() else {
@@ -877,12 +880,7 @@ pub(crate) fn update_folder_preview(
             .sections
             .iter()
             .find(|sec| sec.id == "medium-places")
-            .map(|sec| {
-                sec.rows
-                    .iter()
-                    .map(|row| PathBuf::from(&row.id))
-                    .collect()
-            })
+            .map(|sec| sec.rows.iter().map(|row| PathBuf::from(&row.id)).collect())
             .unwrap_or_default()
     } else {
         let Some(raw) = raw_id(target_view_id) else {
@@ -1149,6 +1147,13 @@ fn section_title(id: &str, stored: String) -> String {
     }
 }
 
+/// Stored section name as shown to the user: the seeded Favorites name
+/// follows the current language everywhere it is printed (menus, toasts,
+/// dialogs), not only in the sidebar header.
+pub(crate) fn section_display_name(s: &AppState, raw: &str) -> Option<String> {
+    section_name(s, raw).map(|stored| section_title(raw, stored))
+}
+
 /// Rebuild all pinned folder sections (including Favorites) and apply unified ordering,
 /// built-in icons, visibility, and colors.
 pub(crate) fn rebuild_sections(s: &mut AppState) {
@@ -1197,7 +1202,7 @@ pub(crate) fn open_new_section_dialog(s: &mut AppState, tx: &mut Tx) {
 
 /// Open the modal to edit custom section `raw`'s name, icon, and color.
 pub(crate) fn open_rename_section_dialog(s: &mut AppState, raw: String, tx: &mut Tx) {
-    let current = section_name(s, &raw).unwrap_or_default();
+    let current = section_display_name(s, &raw).unwrap_or_default();
     let icon = section_icon(s, &raw);
     let color = section_color(s, &view_id(&raw));
     let len = current.len();
@@ -1448,7 +1453,7 @@ pub(crate) fn open_capacity_menu(
 
 /// Open the confirmation modal before deleting a custom section.
 pub(crate) fn request_delete_section(s: &mut AppState, raw: &str) {
-    let Some(name) = section_name(s, raw) else {
+    let Some(name) = section_display_name(s, raw) else {
         return;
     };
     s.shell.overlays.confirm = Some(ConfirmDialog {
@@ -1598,7 +1603,7 @@ pub(crate) fn open_section_row_menu(
     trigger: String,
     tx: &mut Tx,
 ) {
-    let name = section_name(s, &raw).unwrap_or_default();
+    let name = section_display_name(s, &raw).unwrap_or_default();
     let icon_key = super::icon_overrides::favorite_icon_key(&path);
     let has_icon = icon_key
         .as_ref()
@@ -1895,9 +1900,19 @@ mod tests {
         let fav_key = format!(
             "sidebar/row/{}/{}",
             view_id(FAVORITES_SECTION_ID),
-            dir.display().to_string().replace('%', "%25").replace('/', "%2F")
+            dir.display()
+                .to_string()
+                .replace('%', "%25")
+                .replace('/', "%2F")
         );
-        let custom_key = format!("sidebar/row/{}/{}", view_id(&work), dir.display().to_string().replace('%', "%25").replace('/', "%2F"));
+        let custom_key = format!(
+            "sidebar/row/{}/{}",
+            view_id(&work),
+            dir.display()
+                .to_string()
+                .replace('%', "%25")
+                .replace('/', "%2F")
+        );
         let header_key = format!("sidebar/section/{}/header", view_id(&work));
 
         let mut rt = rune::Runtime::new(
