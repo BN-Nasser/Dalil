@@ -318,7 +318,7 @@ keep = \"me\"
         // Every known key is present after a save, even when the file was partial.
         assert_eq!(
             lookup(&saved, &["appearance", "icon_size"]).and_then(Value::as_integer),
-            Some(48)
+            Some(64)
         );
     }
 

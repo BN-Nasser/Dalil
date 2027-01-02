@@ -40,17 +40,18 @@ pub struct Backdrop {
     pub photo: Option<&'static [u8]>,
 }
 
-/// The default backdrop: near-black file area, like Ubuntu Files, with a
-/// distinct gray sidebar (the sidebar surface is derived from this base).
+/// The default backdrop: Ubuntu Files (Yaru dark) exactly — sampled
+/// from Nautilus: file area #1D1D20, sidebar #393939 (derived in
+/// `theme.rs`), flat orange folders.
 pub const DEFAULT_BACKDROP: &str = "ubuntu-black";
 
 /// The whole library, in picker order.
 pub const BACKDROPS: &[Backdrop] = &[
     Backdrop {
         id: "ubuntu-black",
-        base: "#0A0A0A",
-        end: "#141414",
-        glow: "#262626",
+        base: "#1D1D20",
+        end: "#1D1D20",
+        glow: "#1D1D20",
         pattern: Pattern::Plain,
         photo: None,
     },

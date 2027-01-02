@@ -962,11 +962,13 @@ fn preview_folder_drop(
     let (source, paths) =
         if let Some(drag) = payload.downcast_ref::<sidebar_sections::SectionFolderDrag>() {
             (
-                Some(if drag.section_id.contains(':') || drag.section_id == "medium-places" {
-                    drag.section_id.clone()
-                } else {
-                    sidebar_sections::view_id(&drag.section_id)
-                }),
+                Some(
+                    if drag.section_id.contains(':') || drag.section_id == "medium-places" {
+                        drag.section_id.clone()
+                    } else {
+                        sidebar_sections::view_id(&drag.section_id)
+                    },
+                ),
                 vec![drag.path.clone()],
             )
         } else if let Some(drag) = payload.downcast_ref::<crate::files_drag::FileDrag>() {
@@ -1386,14 +1388,7 @@ fn section(
                             .downcast_ref::<sidebar_sections::SectionFolderDrag>()
                             .is_some()
                     {
-                        preview_folder_drop(
-                            st,
-                            payload,
-                            &drop_target_id,
-                            point.y,
-                            header_h,
-                            row_h,
-                        );
+                        preview_folder_drop(st, payload, &drop_target_id, point.y, header_h, row_h);
                         sidebar_sections::persist_folder_preview(st);
                         tx.animated();
                         return;
@@ -1616,7 +1611,6 @@ fn reorder_drag(el: El, section_id: String, row_id: String, row_h: f32) -> El {
     })
 }
 
-
 fn row_view(
     s: &AppState,
     r: &SidebarRowView,
@@ -1766,7 +1760,8 @@ fn row_view(
         line = line.opacity(0.52);
     }
     if active {
-        line = line.fill(p.selection.ink());
+        // Ubuntu Files: the selected sidebar row is plain gray.
+        line = line.fill(p.sidebar_active.ink());
     }
     // The row being reorder-dragged stays visibly lifted while it moves.
     if s.shell
@@ -1786,15 +1781,6 @@ fn row_view(
 
     if icons_only {
         line = line.center();
-    } else if active {
-        let top = ((row_h - 16.0) / 2.0).max(0.0);
-        line = line.child(
-            el().pin(Some(12.0), Some(top), None, None)
-                .w(2.0)
-                .h(16.0)
-                .radius(1.0)
-                .fill(p.accent.ink()),
-        );
     }
     line = if let Some(RowIcon(pixels)) = &r.custom_icon {
         line.child(
@@ -2291,10 +2277,16 @@ mod drop_tests {
     fn dragging_a_places_row_reorders_and_persists() {
         // Mohamed's case: grabbing a sidebar row and dragging it up must
         // move it (manual pointer drag, not the Wayland-dead payload drag).
-        let root =
-            std::env::temp_dir().join(format!("dalil-row-reorder-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("dalil-row-reorder-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        for name in ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"] {
+        for name in [
+            "Desktop",
+            "Documents",
+            "Downloads",
+            "Music",
+            "Pictures",
+            "Videos",
+        ] {
             std::fs::create_dir_all(root.join(name)).unwrap();
         }
         let row = |id: &str| SidebarRowView {
@@ -2330,7 +2322,10 @@ mod drop_tests {
             .iter()
             .map(|r| r.id.as_str())
             .collect();
-        assert_eq!(&order[..3], [documents_id.as_str(), home_id.as_str(), videos_id.as_str()]);
+        assert_eq!(
+            &order[..3],
+            [documents_id.as_str(), home_id.as_str(), videos_id.as_str()]
+        );
         assert_eq!(
             state.config.as_ref().unwrap().config().sidebar.places_order,
             vec![documents_id, home_id, videos_id],

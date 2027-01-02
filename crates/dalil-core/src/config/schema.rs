@@ -25,11 +25,11 @@ pub fn default_backdrop() -> String {
 
 /// Default backdrop dimming, in percent.
 pub fn default_backdrop_darkness() -> u8 {
-    45
+    0
 }
 
 /// Default `appearance.icon_size` (features §10).
-pub const DEFAULT_ICON_SIZE: u16 = 48;
+pub const DEFAULT_ICON_SIZE: u16 = 64;
 /// Smallest accepted icon size.
 pub const ICON_SIZE_MIN: u16 = 16;
 /// Largest accepted icon size.
@@ -64,6 +64,7 @@ const KNOWN_KEYS: &[(&str, &[&str])] = &[
             "folder_icon_style",
             "folder_icon_styles",
             "folder_crescent",
+            "ubuntu_default_applied",
             "icon_size",
             "show_hidden",
             "folders_first",
@@ -201,12 +202,12 @@ setting_enum! {
 
 setting_enum! {
     /// Embedded folder-icon artwork style (folder icon library).
-    FolderIconStyle { Classic => "classic", Yaru => "yaru", Outline => "outline", Rounded => "rounded", Minimal => "minimal", Crescent => "crescent", Star => "star", Heart => "heart", Code => "code", Music => "music", Photo => "photo", Lock => "lock", Gem => "gem" } default Classic
+    FolderIconStyle { Classic => "classic", Yaru => "yaru", Outline => "outline", Rounded => "rounded", Minimal => "minimal", Crescent => "crescent", Star => "star", Heart => "heart", Code => "code", Music => "music", Photo => "photo", Lock => "lock", Gem => "gem" } default Yaru
 }
 
 setting_enum! {
     /// View for new panes (the config spelling: `icons`, not the model's `grid`).
-    DefaultView { Details => "details", List => "list", Icons => "icons", Columns => "columns", Photos => "photos", Videos => "videos", Automatic => "automatic" } default Details
+    DefaultView { Details => "details", List => "list", Icons => "icons", Columns => "columns", Photos => "photos", Videos => "videos", Automatic => "automatic" } default Icons
 }
 
 setting_enum! {
@@ -291,6 +292,11 @@ pub struct Appearance {
     pub folder_icon_styles: BTreeMap<String, String>,
     /// Show the Dalil crescent on folder icons (the app/dock icon always keeps it).
     pub folder_crescent: bool,
+    /// One-time migration: the Ubuntu Files (Yaru dark) look became the
+    /// default in 0.6.23; existing configs adopt it once, then the user's
+    /// own choices in Settings win again.
+    #[serde(default)]
+    pub ubuntu_default_applied: bool,
     pub icon_size: u16,
     pub show_hidden: bool,
     pub folder_sizes: FolderSizes,
@@ -315,7 +321,8 @@ impl Default for Appearance {
             folder_colors: BTreeMap::new(),
             folder_icon_style: FolderIconStyle::default(),
             folder_icon_styles: BTreeMap::new(),
-            folder_crescent: true,
+            folder_crescent: false,
+            ubuntu_default_applied: true,
             icon_size: DEFAULT_ICON_SIZE,
             show_hidden: false,
             folder_sizes: FolderSizes::default(),
@@ -557,7 +564,7 @@ impl Config {
             appearance,
             "folder_crescent",
             "appearance.folder_crescent",
-            true,
+            false,
             &mut issues,
         );
         config.appearance.icon_size = take_icon_size(appearance, &mut issues);
@@ -581,6 +588,33 @@ impl Config {
             true,
             &mut issues,
         );
+
+        config.appearance.ubuntu_default_applied = take_bool(
+            appearance,
+            "ubuntu_default_applied",
+            "appearance.ubuntu_default_applied",
+            false,
+            &mut issues,
+        );
+        let ubuntu_migration = !config.appearance.ubuntu_default_applied;
+        if ubuntu_migration {
+            // 0.6.23: Ubuntu Files (Yaru dark) is the default look —
+            // orange folders, dark file area, gray sidebar, Icons view.
+            // Apply once to existing configs; every theme/style choice
+            // stays available in Settings afterwards.
+            config.appearance.ubuntu_default_applied = true;
+            config.appearance.theme = Theme::YaruDark;
+            config.appearance.accent = None;
+            config.appearance.background_tint = None;
+            config.appearance.sidebar_color = None;
+            config.appearance.background_image = None;
+            config.appearance.backdrop = default_backdrop();
+            config.appearance.backdrop_darkness = default_backdrop_darkness();
+            config.appearance.backdrop_rotate_minutes = 0;
+            config.appearance.folder_color = None;
+            config.appearance.folder_icon_style = FolderIconStyle::Yaru;
+            config.appearance.folder_crescent = false;
+        }
 
         let views = section(document, "views", &mut issues);
         config.views.default_mode =
@@ -608,6 +642,9 @@ impl Config {
             "views.default_sort_direction",
             &mut issues,
         );
+        if ubuntu_migration {
+            config.views.default_mode = DefaultView::Icons;
+        }
 
         let search = section(document, "search", &mut issues);
         config.search.recursive_default = take_bool(
@@ -1600,6 +1637,7 @@ mod tests {
 language = "ar"
 [appearance]
 theme = "dalil-gold"
+ubuntu_default_applied = true
 glass = 70
 folder_color = "#89B4FA"
 [appearance.folder_colors]
@@ -1638,7 +1676,10 @@ root = "/home/u"
         // Full TOML round-trip: survives a restart / power-off.
         assert_eq!(parse(&toml::to_string(&config).unwrap()).0, config);
         for theme in Theme::ALL {
-            let (config, issues) = parse(&format!("[appearance]\ntheme = '{}'", theme.name()));
+            let (config, issues) = parse(&format!(
+                "[appearance]\ntheme = '{}'\nubuntu_default_applied = true",
+                theme.name()
+            ));
             assert!(issues.is_empty(), "{}", theme.name());
             assert_eq!(config.appearance.theme, *theme);
         }
@@ -1650,16 +1691,37 @@ root = "/home/u"
         assert_eq!(config.general.language, Language::En);
         assert_eq!(config.general.session_restore, SessionRestore::Last);
         assert_eq!(config.appearance.theme, Theme::YaruDark);
-        assert_eq!(config.appearance.icon_size, 48);
+        assert_eq!(config.appearance.icon_size, 64);
         assert!(!config.appearance.show_hidden);
         assert!(config.appearance.folders_first);
-        assert_eq!(config.views.default_mode, DefaultView::Details);
+        assert_eq!(config.views.default_mode, DefaultView::Icons);
         assert_eq!(config.views.default_sort, SortKey::Name);
         assert_eq!(config.views.default_sort_direction, SortDirection::Asc);
         assert!(!config.search.recursive_default);
         assert_eq!(config.navigation.terminal, "auto");
         assert_eq!(config.navigation.terminal_command(), None);
         assert!(config.keymap.overrides.is_empty());
+    }
+
+    #[test]
+    fn ubuntu_files_default_migrates_existing_config_once() {
+        // Pre-0.6.23 config: old look choices adopt Ubuntu Files once.
+        let (config, issues) = parse(
+            "[appearance]\ntheme = \"mocha\"\nfolder_icon_style = \"classic\"\nfolder_crescent = true\nicon_size = 80\n[views]\ndefault_mode = \"details\"\n",
+        );
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(config.appearance.theme, Theme::YaruDark);
+        assert_eq!(config.appearance.folder_icon_style, FolderIconStyle::Yaru);
+        assert!(!config.appearance.folder_crescent);
+        assert_eq!(config.appearance.icon_size, 80);
+        assert_eq!(config.views.default_mode, DefaultView::Icons);
+        assert!(config.appearance.ubuntu_default_applied);
+        // After the migration the user's own choices win again.
+        let (config, _) = parse(
+            "[appearance]\ntheme = \"mocha\"\nubuntu_default_applied = true\n[views]\ndefault_mode = \"details\"\n",
+        );
+        assert_eq!(config.appearance.theme, Theme::Mocha);
+        assert_eq!(config.views.default_mode, DefaultView::Details);
     }
 
     #[test]
@@ -1680,7 +1742,7 @@ root = "/home/u"
         let (config, issues) = parse("[general]\nlanguage = \"es\"\n");
         assert_eq!(config.general.language, Language::Es);
         assert_eq!(config.general.session_restore, SessionRestore::Last);
-        assert_eq!(config.appearance.icon_size, 48);
+        assert_eq!(config.appearance.icon_size, 64);
         assert!(issues.is_empty());
     }
 
@@ -1695,7 +1757,7 @@ root = "/home/u"
         assert_eq!(issues.len(), 1);
 
         let (config, issues) = parse("[appearance]\nicon_size = \"big\"\n");
-        assert_eq!(config.appearance.icon_size, 48);
+        assert_eq!(config.appearance.icon_size, 64);
         assert_eq!(issues.len(), 1);
     }
 
@@ -1706,14 +1768,15 @@ root = "/home/u"
         );
         assert_eq!(config.general.language, Language::En);
         assert_eq!(config.appearance.theme, Theme::YaruDark);
-        assert_eq!(config.views.default_mode, DefaultView::Details);
+        assert_eq!(config.views.default_mode, DefaultView::Icons);
         assert_eq!(issues.len(), 3);
     }
 
     #[test]
     fn enums_accept_any_case() {
-        let (config, issues) =
-            parse("[general]\nlanguage = \"ES\"\n[appearance]\ntheme = \"Light\"\n");
+        let (config, issues) = parse(
+            "[general]\nlanguage = \"ES\"\n[appearance]\ntheme = \"Light\"\nubuntu_default_applied = true\n",
+        );
         assert_eq!(config.general.language, Language::Es);
         assert_eq!(config.appearance.theme, Theme::Light);
         assert!(issues.is_empty());

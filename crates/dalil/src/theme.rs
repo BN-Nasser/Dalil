@@ -499,14 +499,15 @@ impl Palette {
             let white = Color::from_hex("#FFFFFF");
             let black = Color::from_hex("#000000");
             if is_dark {
-                // Ubuntu Files system: near-black file area and the
-                // near-black sidebar grade A (#191919 for Ubuntu Black),
-                // distinct from the file area, in every dark theme.
+                // Ubuntu Files (Yaru dark), sampled from Nautilus:
+                // file area #1D1D20, header/path surface #333335,
+                // sidebar #393939, sidebar hover #444444, active
+                // #4D4D4D. Other backdrops keep the same proportions.
                 self.bg = base;
-                self.surface = base.mix(white, 0.16);
-                self.surface_hover = base.mix(white, 0.17);
-                self.surface_active = base.mix(white, 0.23);
-                self.surface_overlay = base.mix(white, 0.15);
+                self.surface = base.mix(white, 0.097);
+                self.surface_hover = base.mix(white, 0.13);
+                self.surface_active = base.mix(white, 0.18);
+                self.surface_overlay = base.mix(white, 0.097);
                 self.surface_inset = base.mix(black, 0.35);
                 self.border_subtle = base.mix(white, 0.16);
                 self.border = base.mix(white, 0.24);
@@ -518,9 +519,16 @@ impl Palette {
                 self.tooltip_text = Color::from_hex("#F5F6F8");
                 self.skeleton_base = base.mix(white, 0.13);
                 self.skeleton_shine = base.mix(white, 0.20);
-                self.sidebar = base.mix(white, 0.0612);
-                self.sidebar_hover = base.mix(white, 0.10);
-                self.sidebar_active = base.mix(white, 0.15);
+                if base == Color::from_hex("#1D1D20") {
+                    self.surface = Color::from_hex("#333335");
+                    self.sidebar = Color::from_hex("#393939");
+                    self.sidebar_hover = Color::from_hex("#444444");
+                    self.sidebar_active = Color::from_hex("#4D4D4D");
+                } else {
+                    self.sidebar = base.mix(white, 0.124);
+                    self.sidebar_hover = base.mix(white, 0.173);
+                    self.sidebar_active = base.mix(white, 0.212);
+                }
                 self.sidebar_text = Color::from_hex("#F3F4F6");
                 self.sidebar_muted = Color::from_hex("#ADB1BA");
             } else {
@@ -914,7 +922,7 @@ impl Appearance {
                 "#83A598", true,
             ),
             Self::YaruDark => named_palette(
-                "#242424", "#303030", "#E95420", "#F7F7F7", "#FF6B6B", "#F5C211", "#2EC27E",
+                "#1D1D20", "#393939", "#E95420", "#F7F7F7", "#FF6B6B", "#F5C211", "#2EC27E",
                 "#62A0EA", true,
             ),
             Self::YaruLight => named_palette(
@@ -1205,15 +1213,17 @@ mod tests {
     }
 
     #[test]
-    fn default_dark_sidebar_is_grade_a_and_light_mode_is_light() {
+    fn default_dark_sidebar_is_ubuntu_gray_and_light_mode_is_light() {
         let custom = ThemeCustom {
-            file_area: Some(Color::from_hex("#0A0A0A")),
+            file_area: Some(Color::from_hex("#1D1D20")),
             ..ThemeCustom::default()
         };
         let dark = Appearance::YaruDark
             .base_palette()
             .with_custom(custom, true);
-        assert_eq!(dark.sidebar, Color::from_hex("#191919"));
+        assert_eq!(dark.bg, Color::from_hex("#1D1D20"));
+        assert_eq!(dark.sidebar, Color::from_hex("#393939"));
+        assert_eq!(dark.sidebar_active, Color::from_hex("#4D4D4D"));
         assert!(dark.sidebar_text.contrast_ratio(dark.sidebar) >= 4.5);
         let light = Appearance::YaruLight
             .base_palette()

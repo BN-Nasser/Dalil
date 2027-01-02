@@ -2305,16 +2305,17 @@ pub fn folder_style_icon(style: dalil_core::config::FolderIconStyle) -> &'static
     }
 }
 
-/// Ubuntu Yaru folder: the real embedded folder artwork with a muted
-/// neutral-gray body and the orange back tab, like Ubuntu's own folder.
-/// A chosen folder color tints the body; the tab stays Yaru orange.
+/// Ubuntu Yaru folder: the real embedded folder artwork in Ubuntu
+/// Files' flat orange (body #FF7232, back tab #D64519, sampled from
+/// Nautilus). A chosen folder color tints the body; the tab stays
+/// the darker Yaru orange.
 pub fn yaru_folder_icon(size: f32, body: Option<crate::theme::Color>) -> El {
-    let body = body.unwrap_or_else(|| crate::theme::Color::from_hex("#A6A6A6"));
+    let body = body.unwrap_or_else(|| crate::theme::Color::from_hex("#FF7232"));
     crate::folder_art::folder_el(
         size,
         body,
-        Some(crate::theme::Color::from_hex("#E95420")),
-        false,
+        Some(crate::theme::Color::from_hex("#D64519")),
+        true,
     )
 }
 
@@ -2334,9 +2335,9 @@ pub fn folder_preview(
     let (body, tab, flat, emblem) = match style {
         S::Classic | S::Rounded => (color, None, false, None),
         S::Yaru => (
-            chosen.unwrap_or_else(|| crate::theme::Color::from_hex("#A6A6A6")),
-            Some(crate::theme::Color::from_hex("#E95420")),
-            false,
+            chosen.unwrap_or_else(|| crate::theme::Color::from_hex("#FF7232")),
+            Some(crate::theme::Color::from_hex("#D64519")),
+            true,
             None,
         ),
         S::Minimal => (color, None, true, None),

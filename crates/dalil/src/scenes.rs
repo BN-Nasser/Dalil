@@ -101,6 +101,7 @@ pub const ALL: &[Scene] = &[
     ("sidebar-normal", sidebar_normal),
     ("backdrop-ubuntu-black", backdrop_ubuntu_black),
     ("default-dark-a", default_dark_a),
+    ("ubuntu-files-default", ubuntu_files_default),
     ("light-mode", light_mode),
     ("sidebar-navy", sidebar_navy),
     ("sidebar-light-in-dark", sidebar_light_in_dark),
@@ -1694,7 +1695,6 @@ fn sidebar_normal(state: &mut AppState) {
     );
     state.shell.sidebar.density = dalil_core::config::sidebar::SidebarDensity::Normal;
     state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
-    state.sync_shell();
 }
 
 fn backdrop_with(state: &mut AppState, id: &str) {
@@ -2621,6 +2621,22 @@ fn appearance_scene(
     for sec in &mut state.shell.sidebar.sections {
         sec.collapsed = false;
     }
+}
+
+/// The 0.6.23 default look: Ubuntu Files (Yaru dark) — flat orange
+/// folders, #1D1D20 file area, #393939 sidebar, Icons view.
+fn ubuntu_files_default(state: &mut AppState) {
+    let root = showcase(state, Appearance::YaruDark);
+    scene_config(
+        state,
+        &root,
+        dalil_core::config::FolderIconStyle::Yaru,
+        false,
+    );
+    state.backdrop_override = Some("ubuntu-black".to_owned());
+    crate::theme::set_custom(state.active_theme_custom());
+    state.set_view_mode(crate::views::toolbar::ViewMode::Icons);
+    state.sync_shell();
 }
 
 fn default_dark_a(state: &mut AppState) {

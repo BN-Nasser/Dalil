@@ -1322,7 +1322,7 @@ impl AppState {
             .as_ref()
             .and_then(|panel| panel.preview_appearance())
             .or_else(|| self.config.as_ref().map(|file| &file.config().appearance))
-            .map_or(45, |cfg| cfg.backdrop_darkness)
+            .map_or(0, |cfg| cfg.backdrop_darkness)
     }
 
     /// Whether the native window should be transparent. It stays opaque at 100%, and once
@@ -4909,13 +4909,13 @@ mod tests {
         state.config = Some(dalil_core::config::ConfigFile::load(&path));
         state.set_icon_size(state.default_icon_size());
         state.zoom_icons(2.0);
-        assert_eq!(state.icon_size, 64);
+        assert_eq!(state.icon_size, 80);
         // A fresh load (app reopened / machine restarted) sees the zoom.
         let reloaded = dalil_core::config::ConfigFile::load(&path);
-        assert_eq!(reloaded.config().appearance.icon_size, 64);
+        assert_eq!(reloaded.config().appearance.icon_size, 80);
         state.zoom_icons(-1.0);
         let reloaded = dalil_core::config::ConfigFile::load(&path);
-        assert_eq!(reloaded.config().appearance.icon_size, 56);
+        assert_eq!(reloaded.config().appearance.icon_size, 72);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
